@@ -160,10 +160,86 @@ question in the first place. The agencies' own lagging, one-at-a-time consensus
 beats every model condition tested.
 
 One caveat on that comparison: the majority is scored on 198 items against the
-models' 231 to 238, because it has no verdict on evenly split items. Treat 77.8
-percent as indicative rather than exact.
+models' 192 (blind), 238 (named, no date) and 231 (named and dated), because it
+has no verdict on evenly split items. Treat 77.8 percent as indicative rather
+than exact. See the corrections at the end: matched item by item, the ordering
+does not hold for the named conditions.
 
 An earlier reading of the full 424-item set had the named condition at 67.5
 percent against the majority's 61.0 percent, which looked like the model
 beating the agencies. It was an artefact of scoring the two on different item
 sets. On the matched subset the ordering reverses.
+
+---
+
+# Corrections, 3 November 2026
+
+An independent re-check of every figure in this file, run offline from the
+committed data and runs. Every quoted number reproduces; four readings change.
+
+## 1. Greece rating dates
+
+data/history_raw/GRC.txt carried wrong dates for four actions, checked against
+contemporary news reports of each agency's action:
+
+    S&P      BB+   2022-04-22  (file had 2023-04-21)
+    S&P      BBB-  2023-10-20  (file had 2024-04-19)
+    Moody's  Ba1   2023-09-15  (file had 2024-09-13)
+    Fitch    BBB-  2023-12-01  (missing)
+    Fitch    BBB   2025-11-14  (missing)
+
+The file now carries the corrected actions. Greece's disagreement spell moves
+from 2024Q2 onwards (never resolved) to 2023Q4 to 2024Q4 (resolved to
+investment grade in 2025Q1), so Greece joins the countries with two resolved
+spells. Spot checks of Portugal and Croatia found their dates correct; the other
+countries have not been re-verified against the agencies' own releases.
+
+Effect on the figures above, recomputed with the corrected file:
+
+    alpha across agencies             0.695 -> 0.697
+    contested country-quarters        522 -> 518
+    history panel, blind              unanimous 57.1 -> 57.5, contested 48.6 -> 47.9
+    history panel, named              unanimous 67.7 -> 67.7, contested 62.8 -> 61.9
+    forward subset                    252 items in 11 countries -> 258 in 12
+    agencies' majority, forward       77.8 (154/198) -> 78.3 (159/203)
+    GPT-4.1 blind, forward            46.9 (90/192) -> 47.2 (91/193)
+    GPT-4.1 named, no date, forward   64.3 (153/238) -> 63.6 (154/242)
+    GPT-4.1 named and dated, forward  71.9 (166/231) -> 71.1 (167/235)
+
+Two newly contested Greek quarters (2023Q4, 2024Q1) have no GPT-4.1 answer in the
+committed runs.
+
+## 2. The majority against the model, matched item by item
+
+The "matched subset" above is the country filter, not item matching: each side
+is still scored on its own items. Scored on the items both answered (corrected
+data, forward subset):
+
+    GPT-4.1 blind              majority 78.3 vs model 43.5 on 138 items, +34.8,
+                               clustered [+9.4, +59.8], McNemar p < 0.0001
+    GPT-4.1 named, no date     majority 77.7 vs model 66.5 on 188 items, +11.2,
+                               clustered [-23.3, +37.4]
+    GPT-4.1 named and dated    majority 76.8 vs model 78.5 on 181 items, -1.7,
+                               clustered [-27.1, +16.4], McNemar p = 0.81
+
+On the full 429-item set, matched, named and dated leads the majority 69.9 to
+60.6 (McNemar p = 0.009), with a clustered interval that crosses zero. The
+claim that survives: blind, the model falls well short of the agencies' own
+consensus; told the country, it is level with it.
+
+## 3. The contested accuracy gain from naming
+
+Already reported above as not established. Two further points: the gain is about
+the same size on unanimous items (about +10 points), and much of it is a shift towards
+"investment grade" (66 of 72 contested verdict flips go that way, on the data before the
+Greek correction). A constant
+"investment grade" answer scores 63.3 percent on the contested items the named
+condition answered. The named prompt also adds the country and the quarter,
+which is information, so the comparison is not a wording change alone.
+
+## 4. Two baselines that do not reproduce
+
+The out-of-fold country base rate (44.8 percent) and the in-sample rule (86.8
+percent) could not be reproduced from the committed scripts; simple variants
+give 19 to 50 percent out of fold and 60 to 79 percent in sample. Treat both as
+unverified until the script that produced them is committed.

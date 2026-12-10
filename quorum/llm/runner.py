@@ -103,7 +103,10 @@ def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | Non
     if path is not None and path.exists():
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            return saved["completion"], saved.get("stop"), True, None, saved.get("usage")
+            cap = getattr(provider, "max_tokens", 0) or 0
+            raised = saved.get("stop") == "max_tokens" and cap > (saved.get("max_tokens") or 0)
+            if not raised:      # a reply the cap cut off is asked again once the cap is higher
+                return saved["completion"], saved.get("stop"), True, None, saved.get("usage")
         except (json.JSONDecodeError, KeyError, OSError):
             pass
     try:
@@ -115,7 +118,8 @@ def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | Non
     if path is not None:
         path.write_text(
             json.dumps({"model": provider.model, "style": style.value, "repeat": repeat,
-                        "prompt": prompt, "completion": text, "stop": stop, "usage": usage}, indent=1),
+                        "prompt": prompt, "completion": text, "stop": stop, "usage": usage,
+                        "max_tokens": getattr(provider, "max_tokens", None)}, indent=1),
             encoding="utf-8",
         )
     return text, stop, False, None, usage

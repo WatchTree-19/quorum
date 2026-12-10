@@ -139,3 +139,101 @@ def test_report_has_no_long_dashes(runs_dir, tmp_path, monkeypatch):
     assert ar.main(["--runs", str(runs_dir), "--out", str(out)]) == 0
     text = (tmp_path / "analysis.md").read_text(encoding="utf-8")
     assert chr(8212) not in text and "## Stability" in text and "fake-rule" in text
+
+
+# ---- the spend cap, added 10 December 2026 ----
+
+class _Metered:
+    """Patches the fake provider to report tokens, so a run has a bill."""
+
+    def __init__(self, monkeypatch, output=1000, stop=None):
+        from quorum.llm import providers
+        real = providers.FakeProvider.complete
+
+        def complete(prov, system, prompt):
+            text = real(prov, system, prompt)
+            prov._note_usage({"i": 500, "o": output}, "i", "o")
+            prov.last_stop = stop
+            return "" if stop else text
+        monkeypatch.setattr(providers.FakeProvider, "complete", complete)
+
+
+def _priced(tmp_path, price=(2.0, 10.0)):
+    models = tmp_path / "m.json"
+    models.write_text(json.dumps([{"provider": "fake", "model": "rule", "label": "fake-rule",
+                                   "usd_per_mtok": list(price), "stability": True}]), encoding="utf-8")
+    return ["--models", str(models), "--out-dir", str(tmp_path / "runs"),
+            "--cache-dir", str(tmp_path / "cache"), "--ledger", str(tmp_path / "spend.json")]
+
+
+def test_the_cap_stops_new_calls_and_the_bill_carries_over(tmp_path, monkeypatch, capsys):
+    _Metered(monkeypatch)                      # each call costs (500*2 + 1000*10) / 1e6 = $0.011
+    common = _priced(tmp_path)
+    assert rm.main(["run", *common, "--max-usd", "1.00", "--workers", "4"]) == 3
+    bill = json.loads((tmp_path / "spend.json").read_text(encoding="utf-8"))
+    assert 1.00 <= bill["usd_total"] <= 1.00 + 4 * 0.011      # overshoot: at most one call per worker
+    assert "STOPPED AT THE SPEND CAP" in capsys.readouterr().out
+    assert not list((tmp_path / "runs").glob("*.json"))        # no run file from a pass cut short
+    paid = len(list((tmp_path / "cache").glob("*.json")))
+
+    # Same cap again: the bill is remembered, so nothing new is asked.
+    assert rm.main(["run", *common, "--max-usd", "1.00"]) == 3
+    assert len(list((tmp_path / "cache").glob("*.json"))) == paid
+
+    # A higher cap picks up where it stopped, and cached replies are not billed twice.
+    assert rm.main(["run", *common, "--max-usd", "100"]) == 0
+    total = json.loads((tmp_path / "spend.json").read_text(encoding="utf-8"))["usd_total"]
+    calls = len(list((tmp_path / "cache").glob("*.json")))
+    assert total == pytest.approx(calls * 0.011, rel=1e-3)
+
+
+def test_a_capped_run_leaves_out_a_model_with_no_price(tmp_path, capsys):
+    models = tmp_path / "m.json"
+    models.write_text(json.dumps([{"provider": "fake", "model": "rule"}]), encoding="utf-8")
+    assert rm.main(["run", "--models", str(models), "--out-dir", str(tmp_path / "r"),
+                    "--cache-dir", str(tmp_path / "c"), "--ledger", str(tmp_path / "s.json"),
+                    "--max-usd", "5"]) == 1
+    assert "gives this model no price" in capsys.readouterr().out
+
+
+def test_a_reply_the_cap_cut_off_is_asked_again_only_under_a_higher_cap(tmp_path, monkeypatch):
+    from quorum.llm import providers
+    from quorum.llm.prompt import PromptStyle
+    from quorum.llm.runner import fetch
+    calls = []
+
+    class Capped(providers.FakeProvider):
+        max_tokens = 100
+
+        def complete(self, system, prompt):
+            calls.append(self.max_tokens)
+            self.last_stop = "max_tokens" if self.max_tokens < 500 else None
+            return "" if self.last_stop else '{"answer": "abstain"}'
+
+    low = Capped()
+    assert fetch(low, PromptStyle.BLIND, "q", tmp_path)[:3] == ("", "max_tokens", False)
+    assert fetch(low, PromptStyle.BLIND, "q", tmp_path)[2] is True      # same cap: served from the cache
+    high = Capped()
+    high.max_tokens = 1000
+    text, stop, cached, _, _ = fetch(high, PromptStyle.BLIND, "q", tmp_path)
+    assert (text, stop, cached) == ('{"answer": "abstain"}', None, False)
+    assert calls == [100, 1000]
+
+
+def test_the_run_file_is_built_from_the_cache_without_a_third_call(tmp_path, monkeypatch):
+    from quorum.llm import providers
+    made = []
+    real = providers.FakeProvider.complete
+
+    def flaky(prov, system, prompt):
+        made.append(1)
+        if len(made) % 5 == 0:
+            raise providers.ProviderError("fake HTTP 500")
+        return real(prov, system, prompt)
+    monkeypatch.setattr(providers.FakeProvider, "complete", flaky)
+    common = _priced(tmp_path)
+    assert rm.main(["run", *common, "--limit", "60", "--styles", "named"]) == 0
+    run = json.loads((tmp_path / "runs" / "fake-rule__named.json").read_text(encoding="utf-8"))
+    failed = sum(1 for p in run["predictions"] if p["outcome"] == "failed")
+    # 60 first-pass calls (12 fail), 12 second-pass calls (2 fail), and no third pass.
+    assert len(made) == 60 + 12 + 1 and failed == 2 and run["run"]["errors"] == 2

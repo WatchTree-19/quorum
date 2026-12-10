@@ -78,17 +78,20 @@ itself a measurement: it is how much of a model's apparent skill is recall.
 Three tests assert the blindness, and each was confirmed to fail when the
 identifier was deliberately put back.
 
-Failed calls and unparseable responses are recorded as abstentions and counted
-in the run statistics, which print beneath the scorecard. That matters because
-Quorum never scores an abstention as an error, so a broken run would otherwise
-read as a thoughtful one.
+A failed call, an empty reply and a reply no verdict can be read from are not
+abstentions. Each item's outcome and raw reply are saved in the run file, the
+scorecard is given answers only, and the run statistics print the counts. That
+matters because Quorum never scores an abstention as an error, so a broken run
+would otherwise read as a thoughtful one.
 
 ### The history panel, which is where the headline number lives
 
 The snapshot carries 8 contested sovereigns out of 124, which is too few to put
-a usable interval around. The history panel carries 522 contested items out of
-2,697 country-quarters, and contested accuracy is the headline metric, so this
-is the run that can support a published figure.
+a usable interval around. The history panel carries 452 contested items out of
+3,189 country-quarters, so this is the run that can support a published figure.
+The panel was rebuilt from the agencies' own rating histories on 10 December
+2026; RESULTS.md opens with what that changed, and the GPT-4.1 figures further
+down that file were measured on the first panel.
 
     python run_llm_history.py --provider fake --dry-run
     python run_llm_history.py --provider openai --out hist_gpt_blind.json
@@ -161,9 +164,10 @@ or `--extra anthropic`) and set its key, e.g. `OPENAI_API_KEY`. From a clone:
     uv run inspect eval quorum_eval/quorum_eval.py@quorum_sovereign_history --model openai/gpt-4.1-mini -T style=named
     uv run inspect eval quorum_eval/quorum_eval.py@quorum_sovereign --model openai/gpt-4.1-mini
 
-`quorum_sovereign_history` is the 27-country history panel with the same
-stratified design as the published runs: all 522 contested country-quarters
-and a seeded sample of 500 unanimous ones, 1,022 samples in all.
+`quorum_sovereign_history` is the 27-country history panel: every contested
+country-quarter that carries all three fundamentals (437) and a seeded sample
+of 500 unanimous ones, 937 samples in all. `-T panel=v1` gives the first
+panel and exactly the 1,022 samples of the published GPT-4.1 runs.
 `quorum_sovereign` is the 124-country snapshot. Both take `-T style=blind`
 (the default), `named` or `named_undated`, and the history task also takes
 `-T unanimous=<n>` and `-T seed=<n>`.

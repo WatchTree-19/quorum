@@ -1,3 +1,68 @@
+# Read this first: the panel was rebuilt on 10 December 2026
+
+Everything below this section was measured on the first version of the history
+panel. A check on 10 December found that its rating actions were often paired
+with a neighbouring row's date, that the S&P series began between 2006 and
+2011 and that several Fitch series stopped around 2022. Every series has been
+read again from the agencies' own histories (data/SOURCES.md, and
+data/history_sources.csv for the source of each action).
+
+The panel itself:
+
+                                  first panel    rebuilt
+    country-quarters                    2,697      3,189
+    with all three agencies             1,722      2,742
+    contested                             522        452
+    alpha across agencies               0.695      0.797
+    disagreement spells, closed            39         44
+    median closed spell, quarters           8          5
+
+138 of the old contested quarters are not contested on the rebuilt panel and
+72 quarters are newly contested. 252 of the 1,022 items GPT-4.1 answered change
+stratum or majority.
+
+What this does to the findings. The only new measurement here needs no model:
+
+    the agencies' own majority against the verdict they later settle on
+        first panel, as published      77.8 percent
+        rebuilt panel                  55.5 percent, clustered [40.2, 72.8], 339 items
+        always "investment grade"      68.4 percent on the same items
+
+So the majority of the day is not the strong baseline it was reported to be.
+With the dates right, the agency that moves first is usually followed.
+
+The rest is the published GPT-4.1 answers set against the rebuilt labels
+(python rescore_on_rebuilt_panel.py). It is a size of the effect and not a
+result: the items were drawn on the first panel, the 72 newly contested
+quarters have no answer, and the prompt has since been corrected.
+
+    abstention on contested items       blind 23.4, named 8.2, on 389 items
+        blind minus named               +15.2 points, clustered [+6.7, +25.2]
+    contested accuracy, against the majority of the day
+        blind                           56.8 [41.4, 72.8]; always "investment grade" 63.0
+        named                           57.4 [50.6, 65.5]; always "investment grade" 57.8
+    majority against model, same items, against the later verdict
+        blind                           50.4 vs 63.6 on 250 items, -13.2 [-40.8, +16.7]
+        named                           54.6 vs 69.4 on 291 items, -14.8 [-30.5, +3.9]
+
+Read against the sections below:
+
+- HOLDS: naming the country more than halves abstention on contested items.
+- DOES NOT HOLD: "blind, the model falls well short of the agencies' own
+  consensus". On the rebuilt labels the two are level, with the model ahead
+  and an interval that crosses zero.
+- STILL TRUE: no condition beats answering "investment grade" every time on
+  contested accuracy.
+- WITHDRAWN: the 44.8 and 86.8 percent baselines, which never reproduced from
+  the committed scripts (correction 4 below).
+
+No accuracy figure from this file should be quoted until GPT-4.1 has been run
+again on the rebuilt panel with the corrected prompt and reader. The first
+panel is kept as data/history_raw_v1 and the runs replay on it exactly
+(tests/test_quorum_eval.py).
+
+---
+
 # GPT-4.1 through Quorum: what held and what did not
 
 13 September 2026. Four runs of GPT-4.1: the 124-sovereign snapshot and the

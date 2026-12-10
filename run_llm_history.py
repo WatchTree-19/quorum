@@ -1,12 +1,12 @@
 """Score a language model on the sovereign history panel, stratified.
 
 The snapshot panel carries 8 contested sovereigns out of 124, which is too few
-to put a confidence interval around. This panel carries 522 contested items out
-of 2,697 country-quarters, sixty-five times as many, and contested accuracy is
+to put a confidence interval around. This panel carries 452 contested items out
+of 3,189 country-quarters, fifty-six times as many, and contested accuracy is
 the benchmark's headline metric. This is therefore the run that can support a
 published number.
 
-Scoring all 2,697 items is wasteful, because the unanimous stratum is already
+Scoring all 3,189 items is wasteful, because the unanimous stratum is already
 measured precisely by the snapshot and adds little here. By default this script
 takes EVERY contested item and a random sample of unanimous ones, which gets
 the contested interval down to a few percentage points for roughly a third of

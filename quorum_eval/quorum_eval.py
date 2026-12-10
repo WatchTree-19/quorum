@@ -62,6 +62,10 @@ from quorum.schema import Item
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 HISTORY_RAW = DATA_DIR / "history_raw"
+# The panel as first published (3 Nov 2026 and before). Its rating actions carry
+# known date faults, see data/SOURCES.md. Kept so the published GPT-4.1 runs
+# replay exactly; every new run uses the rebuilt panel above.
+HISTORY_RAW_V1 = DATA_DIR / "history_raw_v1"
 SNAPSHOT_CSV = DATA_DIR / "sovereign_panel.csv"
 
 # Temperature 0, as in the original harness. The output cap is set for models that reason
@@ -302,13 +306,14 @@ def _task(dataset: MemoryDataset) -> Task:
 
 
 @task
-def quorum_sovereign_history(style: str = "blind", unanimous: int = 500, seed: int = 0) -> Task:
+def quorum_sovereign_history(
+    style: str = "blind", unanimous: int = 500, seed: int = 0, panel: str = "v2"
+) -> Task:
     """Investment grade or speculative, country-quarter by country-quarter, 1995 to 2026.
 
     27 sovereigns that crossed the investment-grade boundary, with S&P, Moody's
-    and Fitch as three independent raters. By default every one of the 522
-    contested country-quarters is scored alongside a seeded sample of 500
-    unanimous ones, the design behind the published results.
+    and Fitch as three independent raters. By default every contested
+    country-quarter is scored alongside a seeded sample of 500 unanimous ones.
 
     Args:
         style: "blind" (fundamentals only, the default), "named" (country and
@@ -317,8 +322,14 @@ def quorum_sovereign_history(style: str = "blind", unanimous: int = 500, seed: i
         unanimous: How many unanimous items to sample. 0 scores the contested
             stratum alone; a number at or above the panel's count scores all.
         seed: Sampling seed.
+        panel: "v2" (the default) is the panel rebuilt on 10 Dec 2026 from the
+            agencies' own rating histories. "v1" is the panel as first
+            published; with the default sampling it gives exactly the 1,022
+            items of the published GPT-4.1 runs, and exists to replay them.
     """
-    items = sovereign_history.load_items(HISTORY_RAW)
+    if panel not in ("v1", "v2"):
+        raise ValueError(f"panel must be 'v1' or 'v2', got {panel!r}")
+    items = sovereign_history.load_items(HISTORY_RAW_V1 if panel == "v1" else HISTORY_RAW)
     work = stratified(items, unanimous, seed)
     return _task(_dataset(work, _style(style), "quorum_sovereign_history"))
 

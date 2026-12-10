@@ -122,9 +122,9 @@ def test_unanimous_items_are_never_forward_scored():
 def test_real_panel_shape():
     items = load_items(RAW)
     spells = find_spells(items)
-    assert len(spells) == 47
-    assert sum(1 for s in spells if s.resolved) == 39
-    assert len(settled_verdicts(items)) == 424
+    assert len(spells) == 50
+    assert sum(1 for s in spells if s.resolved) == 44
+    assert len(settled_verdicts(items)) == 365
 
 
 # --- NAMED_UNDATED -------------------------------------------------------

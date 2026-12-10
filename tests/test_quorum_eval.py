@@ -61,7 +61,16 @@ def test_stratified_matches_the_harness_that_produced_the_published_results(hist
 
 def test_history_task_has_the_published_shape():
     samples = list(quorum_sovereign_history().dataset)
-    assert len(samples) == 1022
+    assert len(samples) == 952
+    counts = {a: sum(1 for s in samples if s.metadata["agreement"] == a) for a in ("unanimous", "majority", "split")}
+    assert counts == {"unanimous": 500, "majority": 389, "split": 63}
+
+
+def test_first_published_panel_gives_the_published_sample():
+    """panel="v1" draws exactly the items the published GPT-4.1 runs answered."""
+    published = json.loads((ROOT / "hist_gpt_blind.json").read_text(encoding="utf-8"))
+    samples = list(quorum_sovereign_history(panel="v1").dataset)
+    assert [s.id for s in samples] == [p["item_id"] for p in published["predictions"]]
     counts = {a: sum(1 for s in samples if s.metadata["agreement"] == a) for a in ("unanimous", "majority", "split")}
     assert counts == {"unanimous": 500, "majority": 401, "split": 121}
 
@@ -159,7 +168,7 @@ def test_replaying_the_published_run_reproduces_its_scorecard(result_file):
     """GPT-4.1's recorded answers, scored by the Inspect task, give the published numbers."""
     published = json.loads((ROOT / result_file).read_text(encoding="utf-8"))
     by_id = {p["item_id"]: p for p in published["predictions"]}
-    task = quorum_sovereign_history(style=published["style"])
+    task = quorum_sovereign_history(style=published["style"], panel="v1")
     outputs = [_answer(by_id[s.id]["label"], by_id[s.id]["confidence"]) for s in task.dataset]
     metrics = _metrics(_run(task, outputs))
 

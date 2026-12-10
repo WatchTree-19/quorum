@@ -29,8 +29,8 @@ def items():
 
 
 def test_panel_shape(items):
-    assert len(items) == 2697
-    assert sum(1 for it in items if it.agreement != "unanimous") == 522
+    assert len(items) == 3189
+    assert sum(1 for it in items if it.agreement != "unanimous") == 452
 
 
 def test_every_item_carries_fundamentals_so_blind_is_possible(items):
@@ -66,16 +66,16 @@ def test_no_blind_prompt_in_the_whole_panel_leaks_an_identifier(items):
 
 def test_stratified_keeps_every_contested_item(items):
     work, n_con, n_kept, n_all = stratified(items, 500, seed=0)
-    assert n_con == 522
-    assert sum(1 for it in work if it.agreement != "unanimous") == 522
+    assert n_con == 452
+    assert sum(1 for it in work if it.agreement != "unanimous") == 452
     assert n_kept == 500
-    assert len(work) == 1022
+    assert len(work) == 952
 
 
 def test_stratified_with_zero_unanimous_scores_contested_only(items):
     work, n_con, n_kept, _ = stratified(items, 0, seed=0)
     assert n_kept == 0
-    assert len(work) == n_con == 522
+    assert len(work) == n_con == 452
     assert all(it.agreement != "unanimous" for it in work)
 
 

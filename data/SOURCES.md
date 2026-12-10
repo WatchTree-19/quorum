@@ -21,16 +21,50 @@ sovereign_ratings.csv is the ratings-only intermediate; sovereign_panel.csv
 is the merged file the adapter reads.
 
 History panel (data/history_raw/<ISO3>.txt): dated long-term foreign-currency
-rating actions per agency for 27 boundary sovereigns, compiled from
-countryeconomy.com rating-history pages (retrieved 2026-09-12), affirmations
-at an unchanged rating dropped. Selection is deliberate: countries that
-crossed or approached the investment-grade line since the 1990s; the panel
-measures behaviour at the boundary, not the base rate among all sovereigns.
-Known truncations at retrieval: Serbia lacks the Moody's series; Oman's and
-Azerbaijan's most recent Fitch actions may be missing. Where the history and
-the cross-sectional snapshot disagree, the history page was the fresher
-source. Re-verify every action against the agencies' own published rating
-actions before formal release.
+rating actions per agency for 27 boundary sovereigns. Selection is deliberate:
+countries that crossed or approached the investment-grade line since the
+1990s; the panel measures behaviour at the boundary, not the base rate among
+all sovereigns.
+
+Rebuilt on 10 December 2026. The first version was compiled from
+countryeconomy.com rating-history pages on 12 September 2026, and a check on
+10 December found that many actions carried the date of a neighbouring row,
+that the S&P series began between 2006 and 2011, and that several Fitch series
+stopped around 2022. Every series was read again:
+
+    S&P      to 30 Jun 2021: S&P Global Ratings, "Sovereign Ratings History",
+             26 Jul 2021, the agency's own table of every rating since the
+             first. After that date: the S&P rows of countryeconomy.com and
+             tradingeconomics.com, with each boundary crossing confirmed at an
+             agency report on a finance ministry's site, a central bank page
+             or a dated news report.
+    Fitch    Fitch Ratings' own entity pages, "Rating History", Long Term
+             Issuer Default Rating, read on 10 Dec 2026. They agree with
+             Fitch's "Complete Sovereign Rating History" of 3 Oct 2011 to
+             within a few days on every common action.
+    Moody's  The Moody's table of countryeconomy.com, read again in full.
+             Moody's own issuer pages need a login, so this series is a
+             compiled one. Five crossings that differ from the first version
+             were confirmed at dated news reports; Serbia's series is from the
+             National Bank of Serbia. The remaining Moody's crossings match
+             the first version and are to be read at Moody's when a login is
+             available.
+
+data/history_sources.csv names the source of every action, one row each, and
+marks the 142 boundary crossings. data/history_evidence/ holds the series as
+transcribed from each source. tests/test_history_sources.py fails if a file and
+the table part ways, if an S&P or Fitch crossing rests on a compiled page
+alone, or if a series ends on a different side of the line from the snapshot.
+
+Kept as found: S&P withdrew its Azerbaijan ratings on 5 December 2025 at the
+issuer's request ("NR" in the file, so Azerbaijan is a two-agency item from
+2025Q4). Fitch does not rate Trinidad and Tobago. Moody's first rated Serbia in
+July 2013.
+
+data/history_raw_v1/ is the panel as first published, before the Greek
+correction of 3 November 2026. Its dates are known to be wrong. It is kept so
+that the published GPT-4.1 runs (hist_gpt_*.json) replay exactly; nothing new
+should be run on it.
 
 ## wdi_history.json (added 13 September 2026)
 

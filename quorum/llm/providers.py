@@ -19,6 +19,7 @@ import json
 import os
 import re
 import time
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,8 +64,8 @@ class Provider:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:300]
             raise ProviderError(f"{self.name} HTTP {exc.code}: {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise ProviderError(f"{self.name} network error: {exc}") from exc
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            raise ProviderError(f"{self.name} network error: {type(exc).__name__}: {exc}") from exc
 
     # Shared HTTP with retry on rate limits and transient server errors.
     def _post(self, url: str, payload: dict, headers: dict) -> dict:
@@ -87,8 +88,10 @@ class Provider:
                     time.sleep(min(max(2 ** attempt, asked), 60))
                     continue
                 raise ProviderError(f"{self.name} HTTP {exc.code}: {detail}") from exc
-            except urllib.error.URLError as exc:
-                last = ProviderError(f"{self.name} network error: {exc}")
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                # URLError, a read that timed out part-way (a bare TimeoutError, which is
+                # not a URLError), a dropped connection, or a body that is not JSON.
+                last = ProviderError(f"{self.name} network error: {type(exc).__name__}: {exc}")
                 time.sleep(min(2 ** attempt, 30))
         raise ProviderError(f"{self.name}: giving up after {MAX_RETRIES} attempts ({last})")
 

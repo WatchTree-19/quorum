@@ -173,7 +173,10 @@ def warm(spec: dict, style: PromptStyle, work, cache: Path, wording: str, repeat
         if spend.over:
             return False                         # the cap is reached: start nothing new
         p = _provider(spec, max_tokens)          # one provider per call: no shared state
-        _, _, cached, err, usage = fetch(p, style, q, cache, repeat)
+        try:
+            _, _, cached, err, usage = fetch(p, style, q, cache, repeat)
+        except Exception as exc:                 # one odd call must never end a run
+            cached, err, usage = False, f"{type(exc).__name__}: {exc}", None
         if err:
             failed.append(err)
         elif not cached:

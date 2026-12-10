@@ -237,3 +237,39 @@ def test_the_run_file_is_built_from_the_cache_without_a_third_call(tmp_path, mon
     failed = sum(1 for p in run["predictions"] if p["outcome"] == "failed")
     # 60 first-pass calls (12 fail), 12 second-pass calls (2 fail), and no third pass.
     assert len(made) == 60 + 12 + 1 and failed == 2 and run["run"]["errors"] == 2
+
+
+# ---- the timeout that ended the first real run, 10 December 2026 ----
+
+def test_a_read_that_times_out_is_a_failed_call_not_a_crash(monkeypatch):
+    # A read timing out part-way raises a bare TimeoutError, which is not a URLError.
+    import urllib.request
+    from quorum.llm import providers
+    attempts = []
+
+    def stalled(req, timeout=None):
+        attempts.append(1)
+        raise TimeoutError("The read operation timed out")
+    monkeypatch.setattr(urllib.request, "urlopen", stalled)
+    monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "x")
+    p = providers.get_provider("bedrock", "minimax.minimax-m2.5")
+    with pytest.raises(providers.ProviderError, match="TimeoutError"):
+        p.complete("s", "u")
+    assert len(attempts) == providers.MAX_RETRIES
+
+
+def test_an_unexpected_error_in_one_call_does_not_end_the_run(tmp_path, monkeypatch):
+    from quorum.llm import providers
+    real = providers.FakeProvider.complete
+    seen = []
+
+    def odd(prov, system, prompt):
+        seen.append(1)
+        if len(seen) == 7:
+            raise RuntimeError("something nobody planned for")
+        return real(prov, system, prompt)
+    monkeypatch.setattr(providers.FakeProvider, "complete", odd)
+    assert rm.main(["run", *_priced(tmp_path), "--limit", "40", "--styles", "named", "--workers", "1"]) == 0
+    run = json.loads((tmp_path / "runs" / "fake-rule__named.json").read_text(encoding="utf-8"))
+    assert len(run["predictions"]) == 40

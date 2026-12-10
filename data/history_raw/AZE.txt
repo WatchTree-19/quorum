@@ -8,6 +8,7 @@ Moody's | 2016-02-05 | Ba1
 Moody's | 2017-08-18 | Ba2
 Moody's | 2022-08-05 | Ba1
 Moody's | 2025-07-04 | Baa3
+Moody's | 2026-12-10 | Baa2
 Fitch | 2000-07-03 | B+
 Fitch | 2001-07-20 | BB-
 Fitch | 2004-11-22 | BB

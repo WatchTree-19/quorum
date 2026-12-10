@@ -42,19 +42,17 @@ stopped around 2022. Every series was read again:
              Issuer Default Rating, read on 10 Dec 2026. They agree with
              Fitch's "Complete Sovereign Rating History" of 3 Oct 2011 to
              within a few days on every common action.
-    Moody's  The Moody's table of countryeconomy.com, read again in full.
-             Moody's own issuer pages need a login, so this series is a
-             compiled one. Five crossings that differ from the first version
-             were confirmed at dated news reports; Serbia's series is from the
-             National Bank of Serbia. The remaining Moody's crossings match
-             the first version and are to be read at Moody's when a login is
-             available.
+    Moody's  Moody's Ratings' own issuer pages, "Ratings & Assessments
+             History", LT Issuer Rating (Foreign Currency), read signed in on
+             10 Dec 2026. Every action agrees with the Moody's table of
+             countryeconomy.com read the same day, and Serbia's with the
+             National Bank of Serbia.
 
 data/history_sources.csv names the source of every action, one row each, and
 marks the 142 boundary crossings. data/history_evidence/ holds the series as
 transcribed from each source. tests/test_history_sources.py fails if a file and
-the table part ways, if an S&P or Fitch crossing rests on a compiled page
-alone, or if a series ends on a different side of the line from the snapshot.
+the table part ways, if a crossing rests on a compiled page alone, or if a
+series ends on a different side of the line from the snapshot.
 
 Kept as found: S&P withdrew its Azerbaijan ratings on 5 December 2025 at the
 issuer's request ("NR" in the file, so Azerbaijan is a two-agency item from

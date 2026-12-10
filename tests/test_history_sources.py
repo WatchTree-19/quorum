@@ -18,9 +18,8 @@ SOURCES = ROOT / "data" / "history_sources.csv"
 SNAPSHOT = ROOT / "data" / "sovereign_ratings.csv"
 NAME = {"SP": "S&P", "MOODYS": "Moody's", "FITCH": "Fitch"}
 NOT_RATED = {"NR", "WR"}
-# Accepted levels of evidence for a boundary crossing by S&P or Fitch, whose
-# full histories are open. Moody's issuer pages need a login, so its crossings
-# may rest on the compiled series until someone reads them at Moody's.
+# Accepted levels of evidence for a boundary crossing. All three agencies'
+# full histories have been read at the agency (Moody's signed in).
 CONFIRMED = {"agency", "agency_report_official_site", "central_bank", "news_citing_agency"}
 
 
@@ -80,14 +79,14 @@ def test_crossings_flagged_in_the_source_table_match_the_files():
     assert len(found) == 142
 
 
-def test_no_sp_or_fitch_crossing_rests_on_a_compiled_page_alone():
+def test_no_crossing_rests_on_a_compiled_page_alone():
     # Greece, S&P, 20 Oct 2023 is the one exception: two compiled pages agree
     # and it was checked against news reports on 3 Nov 2026 (RESULTS.md).
     allowed = {("GRC", "S&P", "2023-10-20")}
     weak = {
         (r["iso3"], r["agency"], r["date"])
         for r in _source_rows()
-        if r["crosses_boundary"] == "yes" and r["agency"] != "Moody's" and r["source_class"] not in CONFIRMED
+        if r["crosses_boundary"] == "yes" and r["source_class"] not in CONFIRMED
     }
     assert weak == allowed
 

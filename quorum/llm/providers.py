@@ -287,6 +287,44 @@ class BedrockProvider(Provider):
 
 
 @dataclass
+class BedrockChatProvider(Provider):
+    """Amazon Bedrock through its Chat Completions route, with a Bedrock API key.
+
+    A second road to the same models, for any that the Converse route refuses.
+    `model` is an inference profile id. Sends no temperature.
+    """
+
+    name: str = "bedrock-chat"
+    model: str = "global.amazon.ergo-1.0"
+    max_tokens: int = 300
+    cap_field: str = "max_completion_tokens"
+
+    def complete(self, system: str, prompt: str) -> str:
+        region = os.environ.get("AWS_REGION", "").strip() or "us-east-1"
+        url = f"https://bedrock-runtime.{region}.amazonaws.com/openai/v1/chat/completions"
+        headers = {"content-type": "application/json",
+                   "authorization": "Bearer " + _key("AWS_BEARER_TOKEN_BEDROCK", "bedrock")}
+        payload = {"model": self.model, self.cap_field: self.max_tokens,
+                   "messages": [{"role": "system", "content": system},
+                                {"role": "user", "content": prompt}]}
+        try:
+            data = self._post(url, payload, headers)
+        except ProviderError as exc:
+            # Some models take the older name for the output cap.
+            if not (self.cap_field == "max_completion_tokens" and "HTTP 400" in str(exc)
+                    and "max_completion_tokens" in str(exc)):
+                raise
+            payload.pop(self.cap_field)
+            self.cap_field = "max_tokens"
+            payload[self.cap_field] = self.max_tokens
+            data = self._post(url, payload, headers)
+        choices = data.get("choices") or [{}]
+        self.last_stop = "max_tokens" if choices[0].get("finish_reason") == "length" else None
+        self._note_usage(data.get("usage"), "prompt_tokens", "completion_tokens")
+        return (choices[0].get("message") or {}).get("content") or ""
+
+
+@dataclass
 class GeminiProvider(Provider):
     name: str = "gemini"
     model: str = "gemini-2.5-flash"
@@ -346,6 +384,7 @@ _REGISTRY = {
     "gemini": GeminiProvider,
     "azure": AzureOpenAIProvider,
     "bedrock": BedrockProvider,
+    "bedrock-chat": BedrockChatProvider,
     "fake": FakeProvider,
 }
 
@@ -369,6 +408,7 @@ REQUIRED_ENV = {
     "gemini": ("GEMINI_API_KEY",),
     "azure": ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"),
     "bedrock": ("AWS_BEARER_TOKEN_BEDROCK",),
+    "bedrock-chat": ("AWS_BEARER_TOKEN_BEDROCK",),
     "fake": (),
 }
 

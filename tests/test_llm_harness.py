@@ -229,7 +229,8 @@ def test_cache_file_holds_the_prompt_and_completion_and_no_key(tmp_path):
     files = list(tmp_path.glob("*.json"))
     assert len(files) == 1
     blob = json.loads(files[0].read_text(encoding="utf-8"))
-    assert set(blob) == {"model", "style", "prompt", "completion"}
+    # "repeat" and "stop" joined on 10 Dec 2026: which repeat this is, and why the reply ended.
+    assert set(blob) == {"model", "style", "repeat", "prompt", "completion", "stop"}
 
 
 # --- providers -----------------------------------------------------------
@@ -247,3 +248,48 @@ def test_unknown_provider_names_are_refused():
 
 def test_model_id_override_reaches_the_provider():
     assert get_provider("openai", "gpt-4.1-mini").model == "gpt-4.1-mini"
+
+
+# --- wordings, repeats, truncation ---------------------------------------
+
+def test_the_seven_wordings_differ_and_carry_the_same_item():
+    from quorum.llm.prompt import WORDINGS
+
+    it = an_item()
+    prompts = {w: build_prompt(it, PromptStyle.BLIND, w) for w in WORDINGS}
+    assert len(set(prompts.values())) == 7
+    figures = [l.split(":", 1)[1].strip() for l in prompts["base"].splitlines() if "  :" in l or " : " in l]
+    assert figures
+    for w, text in prompts.items():
+        for f in figures:
+            assert " ".join(f.split()) in " ".join(text.split()), (w, f)
+        assert "abstain" in text and "probability_speculative" in text
+
+
+def test_the_verdict_key_wording_is_read():
+    r = read_reply('{"verdict":"speculative","probability_speculative":0.8}')
+    assert (r.outcome, r.label) == ("verdict", 1)
+
+
+def test_a_repeat_is_a_fresh_call_and_repeat_zero_reuses_the_cache(tmp_path):
+    items = load_items(PANEL)[:3]
+    run_model(items, FakeProvider(), cache_dir=tmp_path, progress=False)
+    again = FakeProvider()
+    _, s0 = run_model(items, again, cache_dir=tmp_path, progress=False)
+    assert again.calls == 0 and s0.from_cache == 3
+    rep = FakeProvider()
+    _, s1 = run_model(items, rep, cache_dir=tmp_path, progress=False, repeat=1)
+    assert rep.calls == 3 and s1.from_cache == 0
+
+
+def test_a_reply_cut_off_by_the_output_cap_is_truncated_not_abstained():
+    class Cut(FakeProvider):
+        def complete(self, system, prompt):
+            self.last_stop = "max_tokens"
+            return "<think>Weighing the current account against"
+
+    items = load_items(PANEL)[:2]
+    preds, stats = run_model(items, Cut(), cache_dir=None, progress=False)
+    assert set(stats.outcomes.values()) == {"truncated"}
+    assert (stats.truncated, stats.abstained, stats.unparseable) == (2, 0, 0)
+    assert answered(preds, stats) == []

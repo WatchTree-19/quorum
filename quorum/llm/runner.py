@@ -45,17 +45,18 @@ class RunStats:
     errors: int = 0
     unparseable: int = 0
     empty: int = 0
+    truncated: int = 0
     abstained: int = 0
     seconds: float = 0.0
     error_examples: list[str] = field(default_factory=list)
-    # item_id -> "verdict" | "abstain" | "unreadable" | "empty" | "failed"
+    # item_id -> "verdict" | "abstain" | "unreadable" | "empty" | "truncated" | "failed"
     outcomes: dict[str, str] = field(default_factory=dict)
     # item_id -> the raw reply, so the scoring can be replayed from the run file
     replies: dict[str, str] = field(default_factory=dict)
 
     @property
     def not_answers(self) -> int:
-        return self.errors + self.unparseable + self.empty
+        return self.errors + self.unparseable + self.empty + self.truncated
 
     def render(self) -> str:
         lines = [
@@ -66,21 +67,53 @@ class RunStats:
             f"  call failures         : {self.errors:,}",
             f"  unreadable replies    : {self.unparseable:,}",
             f"  empty replies         : {self.empty:,}",
+            f"  cut off by the cap    : {self.truncated:,}",
             f"  model abstentions     : {self.abstained:,}",
             f"  wall clock            : {self.seconds:,.1f}s",
         ]
         for e in self.error_examples[:3]:
             lines.append(f"  ! {e}")
         if self.not_answers:
-            lines.append(f"  NOTE: {self.not_answers:,} items have no answer (failed, empty or unreadable).")
+            lines.append(f"  NOTE: {self.not_answers:,} items have no answer (failed, empty, cut off or unreadable).")
             lines.append("  They are left out of every rate below, the abstention rate included,")
             lines.append("  and are listed by outcome in the saved run file.")
         return "\n".join(lines)
 
 
-def _cache_key(provider: Provider, style: PromptStyle, prompt: str) -> str:
+def _cache_key(provider: Provider, style: PromptStyle, prompt: str, repeat: int = 0) -> str:
+    # Repeat 0 keeps the key every earlier run used, so old caches still serve.
     blob = f"{provider.name}|{provider.model}|{style.value}|{prompt}"
+    if repeat:
+        blob += f"|repeat={repeat}"
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
+
+
+def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | None,
+          repeat: int = 0) -> tuple[str | None, str | None, bool, str | None]:
+    """One reply, from the cache or the provider: (text, stop, from_cache, error).
+
+    A failed call returns text None and the error, and is never cached. Safe to
+    call from several threads as long as each thread has its own provider.
+    """
+    path = cache / f"{_cache_key(provider, style, prompt, repeat)}.json" if cache else None
+    if path is not None and path.exists():
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            return saved["completion"], saved.get("stop"), True, None
+        except (json.JSONDecodeError, KeyError, OSError):
+            pass
+    try:
+        text = provider.complete(SYSTEM, prompt)
+    except ProviderError as exc:
+        return None, None, False, str(exc)
+    stop = getattr(provider, "last_stop", None)
+    if path is not None:
+        path.write_text(
+            json.dumps({"model": provider.model, "style": style.value, "repeat": repeat,
+                        "prompt": prompt, "completion": text, "stop": stop}, indent=1),
+            encoding="utf-8",
+        )
+    return text, stop, False, None
 
 
 def run_model(
@@ -92,6 +125,8 @@ def run_model(
     limit: int | None = None,
     sleep_s: float = 0.0,
     progress: bool = True,
+    wording: str = "base",
+    repeat: int = 0,
 ) -> tuple[list[Prediction], RunStats]:
     """Query `provider` for every item and return (predictions, stats).
 
@@ -105,6 +140,9 @@ def run_model(
             committing to it.
         sleep_s: Pause between live calls, for rate limits.
         progress: Print a one-line counter to stderr.
+        wording: Which of quorum.llm.prompt.WORDINGS to ask in.
+        repeat: Repeat number. Each repeat has its own cache entry, so the same
+            prompt can be asked again to measure run-to-run spread.
     """
     work = items[:limit] if limit else items
     stats = RunStats(n_items=len(work))
@@ -116,40 +154,29 @@ def run_model(
     started = time.time()
 
     for i, item in enumerate(work, 1):
-        prompt = build_prompt(item, style)
-        text: str | None = None
-        failed = False
-        path = cache / f"{_cache_key(provider, style, prompt)}.json" if cache else None
-
-        if path is not None and path.exists():
-            try:
-                text = json.loads(path.read_text(encoding="utf-8"))["completion"]
-                stats.from_cache += 1
-            except (json.JSONDecodeError, KeyError, OSError):
-                text = None
-
-        if text is None:
-            try:
-                text = provider.complete(SYSTEM, prompt)
-                stats.called += 1
-                if path is not None:
-                    path.write_text(
-                        json.dumps({"model": provider.model, "style": style.value,
-                                    "prompt": prompt, "completion": text}, indent=1),
-                        encoding="utf-8",
-                    )
-            except ProviderError as exc:
-                stats.errors += 1
-                failed = True
-                if len(stats.error_examples) < 3:
-                    stats.error_examples.append(f"{item.item_id}: {exc}")
-                text = ""
-            if sleep_s:
-                time.sleep(sleep_s)
+        prompt = build_prompt(item, style, wording)
+        text, stop, from_cache, error = fetch(provider, style, prompt, cache, repeat)
+        failed = text is None
+        if from_cache:
+            stats.from_cache += 1
+        elif failed:
+            stats.errors += 1
+            if len(stats.error_examples) < 3:
+                stats.error_examples.append(f"{item.item_id}: {error}")
+            text = ""
+        else:
+            stats.called += 1
+        if not from_cache and sleep_s:
+            time.sleep(sleep_s)
 
         reading = read_reply(text)
         outcome = "failed" if failed else reading.outcome
-        if outcome == UNREADABLE:
+        if outcome in (UNREADABLE, EMPTY) and stop == "max_tokens":
+            # The output cap ended the reply before its answer: not the model's
+            # failure to follow the contract, and not an abstention.
+            outcome = "truncated"
+            stats.truncated += 1
+        elif outcome == UNREADABLE:
             stats.unparseable += 1
         elif outcome == EMPTY:
             stats.empty += 1

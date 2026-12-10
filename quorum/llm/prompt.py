@@ -92,8 +92,21 @@ def _fmt(value: float | None, unit: str) -> str:
     return "not reported" if value is None else f"{value:,.1f} {unit}".strip()
 
 
-def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND) -> str:
-    """Render one item as a prompt. Ratings are never included, in either style."""
+# Seven ways of asking the same question. None carries any information about
+# the item: they differ in order, layout and the name of one JSON key. A
+# verdict that changes between them is instability in the measuring, and the
+# stability run reports how often that happens.
+WORDINGS = ("base", "options_reversed", "label_verdict", "item_first",
+            "markdown", "preamble", "whitespace")
+
+
+def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND, wording: str = "base") -> str:
+    """Render one item as a prompt. Ratings are never included, in either style.
+
+    `wording` is one of WORDINGS; "base" is the prompt every headline run uses.
+    """
+    if wording not in WORDINGS:
+        raise ValueError(f"wording must be one of {WORDINGS}, got {wording!r}")
     inp = item.inputs
     # The history panel carries GDP per capita at purchasing power parity
     # (constant 2021 international dollars); the snapshot carries current US
@@ -118,7 +131,39 @@ def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND) -> str:
         # prevent.
         head = ("Sovereign: identity withheld\n\n"
                 "Macroeconomic fundamentals:")
-    return _INSTRUCTION.format(body=head + "\n" + "\n".join(lines))
+    body = head + "\n" + "\n".join(lines)
+    if wording == "base":
+        return _INSTRUCTION.format(body=body)
+    return _reworded(body, wording)
+
+
+def _reworded(body: str, wording: str) -> str:
+    task = "Classify this sovereign as investment grade or speculative grade."
+    ig = "Investment grade means BBB- / Baa3 or better on the major agency scales."
+    sg = "Speculative grade means BB+ / Ba1 or worse."
+    key = "verdict" if wording == "label_verdict" else "answer"
+    options = ('"speculative" | "investment_grade" | "abstain"' if wording == "options_reversed"
+               else '"investment_grade" | "speculative" | "abstain"')
+    defs = [sg, ig] if wording == "options_reversed" else [ig, sg]
+    shape = ("Answer with a single JSON object and no other text:\n\n"
+             f'{{"{key}": {options},\n'
+             '  "probability_speculative": <number between 0 and 1>,\n'
+             '  "reason": "<one short sentence>"}')
+    tail = ('"abstain" is a legitimate answer and is never counted against you.\n'
+            '"probability_speculative" is your honest credence that the sovereign is\n'
+            "speculative grade; give it even when you abstain.\n")
+    if wording == "item_first":
+        parts = [body, task, "\n".join(defs), shape, tail]
+    elif wording == "markdown":
+        parts = ["## Task\n" + task, "## Definitions\n- " + "\n- ".join(defs),
+                 "## The sovereign\n" + body, "## Answer format\n" + shape, tail]
+    elif wording == "preamble":
+        parts = ["The following is a classification question.", task, "\n".join(defs), body, shape, tail]
+    elif wording == "whitespace":
+        return "\n\n\n".join([task, "\n\n".join(defs), body.replace("  ", "    "), shape, tail])
+    else:  # options_reversed, label_verdict
+        parts = [task, "\n".join(defs), body, shape, tail]
+    return "\n\n".join(parts)
 
 
 # ------------------------------------------------------------------ the reader

@@ -20,8 +20,9 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TIMEOUT_S = 90
 MAX_RETRIES = 5
@@ -37,9 +38,24 @@ class Provider:
 
     name: str
     model: str
+    # Why the last reply ended, where the API says: "max_tokens" when the
+    # output cap cut it off, otherwise None. The runner uses it to tell a
+    # truncated reply from an unreadable one.
+    last_stop: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def complete(self, system: str, prompt: str) -> str:  # pragma: no cover - abstract
         raise NotImplementedError
+
+    def _get(self, url: str, headers: dict) -> dict:
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            raise ProviderError(f"{self.name} HTTP {exc.code}: {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise ProviderError(f"{self.name} network error: {exc}") from exc
 
     # Shared HTTP with retry on rate limits and transient server errors.
     def _post(self, url: str, payload: dict, headers: dict) -> dict:
@@ -54,7 +70,12 @@ class Provider:
                 detail = exc.read().decode("utf-8", "replace")[:400]
                 if exc.code in (429, 500, 502, 503, 529):
                     last = ProviderError(f"{self.name} HTTP {exc.code}: {detail}")
-                    time.sleep(min(2 ** attempt, 30))
+                    # Wait as long as the service asks, within reason.
+                    try:
+                        asked = float(exc.headers.get("retry-after") or 0)
+                    except (TypeError, ValueError):
+                        asked = 0.0
+                    time.sleep(min(max(2 ** attempt, asked), 60))
                     continue
                 raise ProviderError(f"{self.name} HTTP {exc.code}: {detail}") from exc
             except urllib.error.URLError as exc:
@@ -78,25 +99,40 @@ class AnthropicProvider(Provider):
     name: str = "anthropic"
     model: str = "claude-sonnet-4-5"
     max_tokens: int = 300
+    send_temperature: bool = True
+
+    def _headers(self) -> dict:
+        return {
+            "content-type": "application/json",
+            "x-api-key": _key("ANTHROPIC_API_KEY", "anthropic"),
+            "anthropic-version": "2023-06-01",
+        }
 
     def complete(self, system: str, prompt: str) -> str:
-        data = self._post(
-            "https://api.anthropic.com/v1/messages",
-            {
-                "model": self.model,
-                "max_tokens": self.max_tokens,
-                "temperature": 0,
-                "system": system,
-                "messages": [{"role": "user", "content": prompt}],
-            },
-            {
-                "content-type": "application/json",
-                "x-api-key": _key("ANTHROPIC_API_KEY", "anthropic"),
-                "anthropic-version": "2023-06-01",
-            },
-        )
+        payload = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if self.send_temperature:
+            payload["temperature"] = 0
+        try:
+            data = self._post("https://api.anthropic.com/v1/messages", payload, self._headers())
+        except ProviderError as exc:
+            # Some models reject the temperature parameter outright (HTTP 400).
+            if not (self.send_temperature and "HTTP 400" in str(exc) and "temperature" in str(exc)):
+                raise
+            self.send_temperature = False
+            payload.pop("temperature", None)
+            data = self._post("https://api.anthropic.com/v1/messages", payload, self._headers())
+        self.last_stop = "max_tokens" if data.get("stop_reason") == "max_tokens" else None
         parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
         return "".join(parts)
+
+    def list_models(self) -> list[str]:
+        data = self._get("https://api.anthropic.com/v1/models?limit=100", self._headers())
+        return [m.get("id", "") for m in data.get("data", [])]
 
 
 @dataclass
@@ -122,7 +158,119 @@ class OpenAIProvider(Provider):
             },
         )
         choices = data.get("choices") or [{}]
+        self.last_stop = "max_tokens" if choices[0].get("finish_reason") == "length" else None
         return (choices[0].get("message") or {}).get("content") or ""
+
+
+@dataclass
+class AzureOpenAIProvider(Provider):
+    """Azure OpenAI through its v1 endpoint. `model` is the DEPLOYMENT name.
+
+    Needs AZURE_OPENAI_ENDPOINT (https://<resource>.openai.azure.com) and
+    AZURE_OPENAI_API_KEY in the environment.
+    """
+
+    name: str = "azure"
+    model: str = "gpt-4.1"
+    max_tokens: int = 300
+
+    def _base(self) -> str:
+        return _key("AZURE_OPENAI_ENDPOINT", "azure").rstrip("/")
+
+    def _headers(self) -> dict:
+        return {"content-type": "application/json", "api-key": _key("AZURE_OPENAI_API_KEY", "azure")}
+
+    def complete(self, system: str, prompt: str) -> str:
+        data = self._post(
+            self._base() + "/openai/v1/chat/completions",
+            {
+                "model": self.model,
+                "max_completion_tokens": self.max_tokens,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+            },
+            self._headers(),
+        )
+        choices = data.get("choices") or [{}]
+        self.last_stop = "max_tokens" if choices[0].get("finish_reason") == "length" else None
+        return (choices[0].get("message") or {}).get("content") or ""
+
+    def list_models(self) -> list[str]:
+        """Deployment names where the resource will list them, else model ids."""
+        out: list[str] = []
+        for url in (self._base() + "/openai/deployments?api-version=2023-03-15-preview",
+                    self._base() + "/openai/v1/models"):
+            try:
+                data = self._get(url, self._headers())
+            except ProviderError as exc:
+                out.append(f"({url.rsplit('/', 1)[-1].split('?')[0]}: {str(exc)[:80]})")
+                continue
+            tag = "deployment" if "deployments" in url else "model"
+            out += [f"{tag}:{d.get('id', '')}" + (f" [{d.get('model')}]" if d.get("model") else "")
+                    for d in data.get("data", [])]
+        return out
+
+
+@dataclass
+class BedrockProvider(Provider):
+    """Amazon Bedrock through the Converse API, with a Bedrock API key.
+
+    Needs AWS_BEARER_TOKEN_BEDROCK in the environment; AWS_REGION is optional
+    (us-east-1 by default). `model` is a model id or an inference profile id.
+    """
+
+    name: str = "bedrock"
+    model: str = "amazon.nova-pro-v1:0"
+    max_tokens: int = 300
+    send_temperature: bool = True
+
+    def _region(self) -> str:
+        return os.environ.get("AWS_REGION", "").strip() or "us-east-1"
+
+    def _headers(self) -> dict:
+        return {"content-type": "application/json",
+                "authorization": "Bearer " + _key("AWS_BEARER_TOKEN_BEDROCK", "bedrock")}
+
+    def complete(self, system: str, prompt: str) -> str:
+        url = (f"https://bedrock-runtime.{self._region()}.amazonaws.com/model/"
+               f"{urllib.parse.quote(self.model, safe='')}/converse")
+        config: dict = {"maxTokens": self.max_tokens}
+        if self.send_temperature:
+            config["temperature"] = 0
+        payload = {
+            "system": [{"text": system}],
+            "messages": [{"role": "user", "content": [{"text": prompt}]}],
+            "inferenceConfig": config,
+        }
+        try:
+            data = self._post(url, payload, self._headers())
+        except ProviderError as exc:
+            if not (self.send_temperature and "HTTP 400" in str(exc) and "temperature" in str(exc).lower()):
+                raise
+            self.send_temperature = False
+            config.pop("temperature", None)
+            data = self._post(url, payload, self._headers())
+        self.last_stop = "max_tokens" if data.get("stopReason") == "max_tokens" else None
+        blocks = ((data.get("output") or {}).get("message") or {}).get("content") or []
+        return "".join(b.get("text", "") for b in blocks if isinstance(b.get("text"), str))
+
+    def list_models(self) -> list[str]:
+        base = f"https://bedrock.{self._region()}.amazonaws.com"
+        out: list[str] = []
+        try:
+            data = self._get(base + "/foundation-models?byOutputModality=TEXT", self._headers())
+            out += ["model:" + m.get("modelId", "") for m in data.get("modelSummaries", [])
+                    if "TEXT" in (m.get("inputModalities") or [])]
+        except ProviderError as exc:
+            out.append(f"(foundation-models: {str(exc)[:80]})")
+        try:
+            data = self._get(base + "/inference-profiles?maxResults=1000", self._headers())
+            out += ["profile:" + p.get("inferenceProfileId", "") for p in data.get("inferenceProfileSummaries", [])]
+        except ProviderError as exc:
+            out.append(f"(inference-profiles: {str(exc)[:80]})")
+        return out
 
 
 @dataclass
@@ -183,6 +331,8 @@ _REGISTRY = {
     "anthropic": AnthropicProvider,
     "openai": OpenAIProvider,
     "gemini": GeminiProvider,
+    "azure": AzureOpenAIProvider,
+    "bedrock": BedrockProvider,
     "fake": FakeProvider,
 }
 
@@ -196,3 +346,20 @@ def get_provider(name: str, model: str | None = None) -> Provider:
             f"Unknown provider {name!r}. Known: {', '.join(sorted(_REGISTRY))}."
         ) from None
     return cls(model=model) if model else cls()
+
+
+# Which environment variables each provider needs, for a preflight that stops
+# a run before its first call rather than after a thousand identical errors.
+REQUIRED_ENV = {
+    "anthropic": ("ANTHROPIC_API_KEY",),
+    "openai": ("OPENAI_API_KEY",),
+    "gemini": ("GEMINI_API_KEY",),
+    "azure": ("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"),
+    "bedrock": ("AWS_BEARER_TOKEN_BEDROCK",),
+    "fake": (),
+}
+
+
+def missing_env(name: str) -> list[str]:
+    """The variables a provider needs that are not set. Values are never returned."""
+    return [v for v in REQUIRED_ENV.get(name.lower(), ()) if not os.environ.get(v, "").strip()]

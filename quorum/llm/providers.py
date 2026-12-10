@@ -42,6 +42,15 @@ class Provider:
     # output cap cut it off, otherwise None. The runner uses it to tell a
     # truncated reply from an unreadable one.
     last_stop: str | None = field(default=None, init=False, repr=False, compare=False)
+    # Tokens the last call was billed for, where the API says: {"input": n, "output": n}.
+    last_usage: dict | None = field(default=None, init=False, repr=False, compare=False)
+
+    def _note_usage(self, usage: dict | None, in_key: str, out_key: str) -> None:
+        usage = usage or {}
+        if in_key in usage or out_key in usage:
+            self.last_usage = {"input": int(usage.get(in_key) or 0), "output": int(usage.get(out_key) or 0)}
+        else:
+            self.last_usage = None
 
     def complete(self, system: str, prompt: str) -> str:  # pragma: no cover - abstract
         raise NotImplementedError
@@ -127,6 +136,7 @@ class AnthropicProvider(Provider):
             payload.pop("temperature", None)
             data = self._post("https://api.anthropic.com/v1/messages", payload, self._headers())
         self.last_stop = "max_tokens" if data.get("stop_reason") == "max_tokens" else None
+        self._note_usage(data.get("usage"), "input_tokens", "output_tokens")
         parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
         return "".join(parts)
 
@@ -159,6 +169,7 @@ class OpenAIProvider(Provider):
         )
         choices = data.get("choices") or [{}]
         self.last_stop = "max_tokens" if choices[0].get("finish_reason") == "length" else None
+        self._note_usage(data.get("usage"), "prompt_tokens", "completion_tokens")
         return (choices[0].get("message") or {}).get("content") or ""
 
 
@@ -195,6 +206,7 @@ class AzureOpenAIProvider(Provider):
         )
         choices = data.get("choices") or [{}]
         self.last_stop = "max_tokens" if choices[0].get("finish_reason") == "length" else None
+        self._note_usage(data.get("usage"), "prompt_tokens", "completion_tokens")
         return (choices[0].get("message") or {}).get("content") or ""
 
     def list_models(self) -> list[str]:
@@ -253,6 +265,7 @@ class BedrockProvider(Provider):
             config.pop("temperature", None)
             data = self._post(url, payload, self._headers())
         self.last_stop = "max_tokens" if data.get("stopReason") == "max_tokens" else None
+        self._note_usage(data.get("usage"), "inputTokens", "outputTokens")
         blocks = ((data.get("output") or {}).get("message") or {}).get("content") or []
         return "".join(b.get("text", "") for b in blocks if isinstance(b.get("text"), str))
 

@@ -46,7 +46,7 @@ def _slug(text: str) -> str:
 def _provider(spec: dict, max_tokens: int):
     p = get_provider(spec["provider"], spec["model"])
     if hasattr(p, "max_tokens"):
-        p.max_tokens = max_tokens
+        p.max_tokens = int(spec.get("max_tokens") or max_tokens)   # a model's own cap, if it has one
     return p
 
 
@@ -106,7 +106,7 @@ def probe(spec: dict, max_tokens: int) -> dict:
         return {**out, "result": "FAILED", "error": str(exc)[:300]}
     r = read_reply(text)
     ok = r.outcome in ("abstain", "verdict")
-    return {**out, "result": "ok" if ok else f"answered but read as {r.outcome}",
+    return {**out, "result": "ok" if ok else f"answered but read as {r.outcome}", "usage": p.last_usage,
             "seconds": round(time.time() - started, 1), "stop": p.last_stop, "reply": text[:200]}
 
 
@@ -124,7 +124,7 @@ def warm(spec: dict, style: PromptStyle, work, cache: Path, wording: str, repeat
 
     def one(q: str) -> bool:
         p = _provider(spec, max_tokens)          # one provider per call: no shared state
-        _, _, _, err = fetch(p, style, q, cache, repeat)
+        _, _, _, err, _ = fetch(p, style, q, cache, repeat)
         if err:
             failed.append(err)
         return err is None
@@ -171,7 +171,9 @@ def one_run(spec: dict, style: PromptStyle, items, work, sampling: dict, args,
         "model": label, "provider": spec["provider"], "model_id": spec["model"],
         "style": style.value, "wording": wording, "repeat": repeat,
         "panel": "sovereign_history", "raw_dir": args.raw_dir, "prompt_version": PROMPT_VERSION,
-        "max_tokens": args.max_tokens, "sampling": sampling,
+        "max_tokens": getattr(provider, "max_tokens", None), "sampling": sampling,
+        "tokens": {"input": stats.input_tokens, "output": stats.output_tokens,
+                   "distinct_prompts_counted": stats.prompts_with_usage},
         "temperature": "0" if getattr(provider, "send_temperature", False) else "provider default", "n_items": len(work),
         "overall_accuracy": sc.overall_accuracy,
         "headline_contested_accuracy": sc.headline,
@@ -191,7 +193,8 @@ def one_run(spec: dict, style: PromptStyle, items, work, sampling: dict, args,
     out.write_text(json.dumps(payload, indent=1), encoding="utf-8")
     print(f"  {name}: {len(work)} items, {called} new calls, {stats.not_answers} without an answer "
           f"({stats.errors} failed, {stats.truncated} cut off, {stats.unparseable} unreadable), "
-          f"{stats.abstained} abstained")
+          f"{stats.abstained} abstained; tokens in {stats.input_tokens:,} out {stats.output_tokens:,} "
+          f"over {stats.prompts_with_usage} prompts")
     return payload
 
 

@@ -230,7 +230,7 @@ def test_cache_file_holds_the_prompt_and_completion_and_no_key(tmp_path):
     assert len(files) == 1
     blob = json.loads(files[0].read_text(encoding="utf-8"))
     # "repeat" and "stop" joined on 10 Dec 2026: which repeat this is, and why the reply ended.
-    assert set(blob) == {"model", "style", "repeat", "prompt", "completion", "stop"}
+    assert set(blob) == {"model", "style", "repeat", "prompt", "completion", "stop", "usage"}
 
 
 # --- providers -----------------------------------------------------------
@@ -293,3 +293,24 @@ def test_a_reply_cut_off_by_the_output_cap_is_truncated_not_abstained():
     assert set(stats.outcomes.values()) == {"truncated"}
     assert (stats.truncated, stats.abstained, stats.unparseable) == (2, 0, 0)
     assert answered(preds, stats) == []
+
+
+def test_tokens_are_counted_once_per_distinct_prompt_and_survive_the_cache(tmp_path):
+    # Added 10 December 2026: the run file carries what a run was billed for,
+    # so a trial prices the full run before it is paid for.
+    from quorum.llm.providers import FakeProvider
+
+    class Metered(FakeProvider):
+        def complete(self, system, prompt):
+            text = super().complete(system, prompt)
+            self._note_usage({"inputTokens": 100, "outputTokens": 7}, "inputTokens", "outputTokens")
+            return text
+
+    from quorum.adapters.sovereign_history import askable, load_items as load_history
+    items = [it for it in load_history("data/history_raw") if askable(it)][:40]
+    distinct = len({build_prompt(it, PromptStyle.BLIND) for it in items})
+    assert distinct < len(items)                      # quarters of one year share a blind prompt
+    _, first = run_model(items, Metered(), style=PromptStyle.BLIND, cache_dir=tmp_path, progress=False)
+    assert (first.input_tokens, first.output_tokens) == (100 * distinct, 7 * distinct)
+    _, again = run_model(items, Metered(), style=PromptStyle.BLIND, cache_dir=tmp_path, progress=False)
+    assert again.called == 0 and again.input_tokens == first.input_tokens

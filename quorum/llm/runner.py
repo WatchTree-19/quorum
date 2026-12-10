@@ -47,6 +47,10 @@ class RunStats:
     empty: int = 0
     truncated: int = 0
     abstained: int = 0
+    # Tokens billed, counted once per distinct prompt (several items can share one).
+    input_tokens: int = 0
+    output_tokens: int = 0
+    prompts_with_usage: int = 0
     seconds: float = 0.0
     error_examples: list[str] = field(default_factory=list)
     # item_id -> "verdict" | "abstain" | "unreadable" | "empty" | "truncated" | "failed"
@@ -89,8 +93,8 @@ def _cache_key(provider: Provider, style: PromptStyle, prompt: str, repeat: int 
 
 
 def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | None,
-          repeat: int = 0) -> tuple[str | None, str | None, bool, str | None]:
-    """One reply, from the cache or the provider: (text, stop, from_cache, error).
+          repeat: int = 0) -> tuple[str | None, str | None, bool, str | None, dict | None]:
+    """One reply, from the cache or the provider: (text, stop, from_cache, error, usage).
 
     A failed call returns text None and the error, and is never cached. Safe to
     call from several threads as long as each thread has its own provider.
@@ -99,21 +103,22 @@ def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | Non
     if path is not None and path.exists():
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            return saved["completion"], saved.get("stop"), True, None
+            return saved["completion"], saved.get("stop"), True, None, saved.get("usage")
         except (json.JSONDecodeError, KeyError, OSError):
             pass
     try:
         text = provider.complete(SYSTEM, prompt)
     except ProviderError as exc:
-        return None, None, False, str(exc)
+        return None, None, False, str(exc), None
     stop = getattr(provider, "last_stop", None)
+    usage = getattr(provider, "last_usage", None)
     if path is not None:
         path.write_text(
             json.dumps({"model": provider.model, "style": style.value, "repeat": repeat,
-                        "prompt": prompt, "completion": text, "stop": stop}, indent=1),
+                        "prompt": prompt, "completion": text, "stop": stop, "usage": usage}, indent=1),
             encoding="utf-8",
         )
-    return text, stop, False, None
+    return text, stop, False, None, usage
 
 
 def run_model(
@@ -151,11 +156,17 @@ def run_model(
         cache.mkdir(parents=True, exist_ok=True)
 
     predictions: list[Prediction] = []
+    counted: set[str] = set()
     started = time.time()
 
     for i, item in enumerate(work, 1):
         prompt = build_prompt(item, style, wording)
-        text, stop, from_cache, error = fetch(provider, style, prompt, cache, repeat)
+        text, stop, from_cache, error, usage = fetch(provider, style, prompt, cache, repeat)
+        if usage and prompt not in counted:
+            counted.add(prompt)
+            stats.input_tokens += usage.get("input", 0)
+            stats.output_tokens += usage.get("output", 0)
+            stats.prompts_with_usage += 1
         failed = text is None
         if from_cache:
             stats.from_cache += 1

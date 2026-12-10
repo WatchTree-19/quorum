@@ -61,9 +61,12 @@ def test_stratified_matches_the_harness_that_produced_the_published_results(hist
 
 def test_history_task_has_the_published_shape():
     samples = list(quorum_sovereign_history().dataset)
-    assert len(samples) == 952
+    # 452 contested quarters on the rebuilt panel, 437 of them with all three
+    # fundamentals and so put to a model, beside 500 sampled unanimous ones.
+    assert len(samples) == 937
     counts = {a: sum(1 for s in samples if s.metadata["agreement"] == a) for a in ("unanimous", "majority", "split")}
-    assert counts == {"unanimous": 500, "majority": 389, "split": 63}
+    assert counts == {"unanimous": 500, "majority": 376, "split": 61}
+    assert all("not reported" not in s.input for s in samples)
 
 
 def test_first_published_panel_gives_the_published_sample():

@@ -132,7 +132,20 @@ def load_items(
                     labels=labels,
                     rater_ids=RATER_IDS,
                     metadata={"group": iso3, "quarter": q, "country": iso3,
-                              "iso3": iso3},
+                              "iso3": iso3, "gdp_basis": "ppp"},
                 )
             )
     return items
+
+
+def askable(item: Item) -> bool:
+    """True when the item carries all three fundamentals.
+
+    A model is only asked about these. A quarter whose year has no World Bank
+    figures yet (every quarter of 2026, at the time of writing) would be put to
+    the model as three lines of "not reported", one identical prompt for every
+    country, and its answer would say nothing about that country. Such items
+    stay in the panel, where the agencies' labels are still facts, and are left
+    out of the set a model is scored on.
+    """
+    return all(v is not None for v in item.inputs.values())

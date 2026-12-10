@@ -42,9 +42,10 @@ import sys
 from pathlib import Path
 
 from quorum import compute_scorecard, render_report
-from quorum.adapters.sovereign_history import load_items
+from quorum.adapters.sovereign_history import askable, load_items
 from quorum.affinity import rater_affinity, render_affinity
 from quorum.llm import PromptStyle, answered, build_prompt, get_provider, run_model
+from quorum.llm.prompt import PROMPT_VERSION
 
 
 def stratified(items, n_unanimous: int, seed: int):
@@ -74,6 +75,9 @@ def parse_args(argv=None):
     p.add_argument("--sleep", type=float, default=0.0)
     p.add_argument("--cache-dir", default="llm_cache")
     p.add_argument("--out", default=None)
+    p.add_argument("--include-incomplete", action="store_true",
+                   help="Also ask about items lacking a fundamental. Off by default; "
+                        "on only to replay the first published runs on data/history_raw_v1.")
     p.add_argument("--dry-run", action="store_true", help="Makes no API calls.")
     return p.parse_args(argv)
 
@@ -82,7 +86,10 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     style = PromptStyle(args.style)
     items = load_items(args.raw_dir)
-    work, n_con, n_kept, n_all_unan = stratified(items, args.unanimous, args.seed)
+    # Only items with all three fundamentals are put to a model: see askable().
+    pool = items if args.include_incomplete else [it for it in items if askable(it)]
+    n_left_out = len(items) - len(pool)
+    work, n_con, n_kept, n_all_unan = stratified(pool, args.unanimous, args.seed)
     if args.limit:
         work = work[: args.limit]
 
@@ -90,6 +97,7 @@ def main(argv=None) -> int:
 
     if args.dry_run:
         print(f"Panel        : {args.raw_dir}   {len(items):,} country-quarters")
+        print(f"Left out     : {n_left_out:,} items lacking a fundamental are not asked")
         print(f"Stratified   : {n_con:,} contested (all) + {n_kept:,} of {n_all_unan:,} unanimous")
         print(f"To score     : {len(work):,} items" + (f"  (--limit {args.limit})" if args.limit else ""))
         print(f"No WDI figure: {no_data:,} items will show 'not reported' for GDP per capita")
@@ -143,9 +151,11 @@ def main(argv=None) -> int:
         payload = {
             "model": label, "provider": provider.name, "model_id": provider.model,
             "style": style.value, "panel": "sovereign_history",
+            "raw_dir": args.raw_dir, "prompt_version": PROMPT_VERSION,
             "sampling": {"contested_scored": n_con, "unanimous_scored": n_kept,
                          "unanimous_available": n_all_unan, "seed": args.seed,
                          "panel_total": len(items),
+                         "left_out_lacking_a_fundamental": n_left_out,
                          "note": "overall_accuracy is on the stratified set, not the panel"},
             "n_items": sc.n_items,
             "label_alpha": panel_sc.label_alpha,

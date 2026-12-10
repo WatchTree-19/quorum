@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -164,9 +165,10 @@ class FakeProvider(Provider):
         gdp = 0.0
         for line in prompt.splitlines():
             if "GDP per capita" in line and "not reported" not in line:
-                digits = line.split(":", 1)[1].replace(",", "").replace("USD", "").strip()
+                # The first number on the line; the unit after it varies by panel.
+                found = re.search(r"-?\d[\d,]*\.?\d*", line.split(":", 1)[1])
                 try:
-                    gdp = float(digits)
+                    gdp = float(found.group(0).replace(",", "")) if found else 0.0
                 except ValueError:
                     gdp = 0.0
         if 8_000 <= gdp <= 16_000:

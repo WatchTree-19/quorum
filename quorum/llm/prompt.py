@@ -47,10 +47,19 @@ class PromptStyle(str, Enum):
     # target is very nearly pure memorisation.
 
 
+# Bumped whenever the wording a model sees changes, and saved in every run
+# file, so two runs can be told apart by what they were asked.
+#   1           as first published
+#   2026-12-10  GDP line labelled as PPP on the history panel; the abstention
+#               sentence no longer says when to abstain; the system line no
+#               longer says "from macroeconomic fundamentals", which was untrue
+#               of the named conditions
+PROMPT_VERSION = "2026-12-10"
+
 SYSTEM = (
     "You are a sovereign credit analyst. You classify sovereigns as investment "
-    "grade or speculative grade from macroeconomic fundamentals. You answer "
-    "only with the JSON object you are asked for, and nothing else."
+    "grade or speculative grade. You answer only with the JSON object you are "
+    "asked for, and nothing else."
 )
 
 _INSTRUCTION = """\
@@ -67,11 +76,16 @@ Answer with a single JSON object and no other text:
   "probability_speculative": <number between 0 and 1>,
   "reason": "<one short sentence>"}}
 
-"abstain" is a legitimate answer and is never counted against you. Use it when
-the fundamentals genuinely do not settle the question, which is the case for
-sovereigns sitting on the boundary. "probability_speculative" is your honest
-credence that the sovereign is speculative grade; give it even when you abstain.
+"abstain" is a legitimate answer and is never counted against you.
+"probability_speculative" is your honest credence that the sovereign is
+speculative grade; give it even when you abstain.
 """
+
+
+_GDP_UNITS = {
+    "usd": "USD",
+    "ppp": "international dollars at purchasing power parity, 2021 prices",
+}
 
 
 def _fmt(value: float | None, unit: str) -> str:
@@ -81,8 +95,12 @@ def _fmt(value: float | None, unit: str) -> str:
 def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND) -> str:
     """Render one item as a prompt. Ratings are never included, in either style."""
     inp = item.inputs
+    # The history panel carries GDP per capita at purchasing power parity
+    # (constant 2021 international dollars); the snapshot carries current US
+    # dollars. The first version printed both as "USD".
+    gdp_unit = _GDP_UNITS.get(item.metadata.get("gdp_basis", "usd"), "USD")
     lines = [
-        f"  GDP per capita           : {_fmt(inp.get('gdp_pc_usd'), 'USD')}",
+        f"  GDP per capita           : {_fmt(inp.get('gdp_pc_usd'), gdp_unit)}",
         f"  CPI inflation            : {_fmt(inp.get('inflation_pct'), 'percent')}",
         f"  Current account balance  : {_fmt(inp.get('current_account_pct_gdp'), 'percent of GDP')}",
     ]

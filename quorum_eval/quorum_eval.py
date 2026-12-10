@@ -347,6 +347,10 @@ def quorum_sovereign_history(
     if panel not in ("v1", "v2"):
         raise ValueError(f"panel must be 'v1' or 'v2', got {panel!r}")
     items = sovereign_history.load_items(HISTORY_RAW_V1 if panel == "v1" else HISTORY_RAW)
+    if panel != "v1":
+        # Only items with all three fundamentals are put to a model. The first
+        # published runs predate this rule, so "v1" replays them as they were.
+        items = [it for it in items if sovereign_history.askable(it)]
     work = stratified(items, unanimous, seed)
     return _task(_dataset(work, _style(style), "quorum_sovereign_history"))
 

@@ -97,3 +97,34 @@ def test_no_duplicate_items_in_a_stratified_set(items):
     work, *_ = stratified(items, 500, seed=0)
     ids = [it.item_id for it in work]
     assert len(ids) == len(set(ids))
+
+
+# --- what a model is asked ------------------------------------------------
+
+def test_history_prompt_labels_gdp_as_ppp_not_usd(items):
+    """The history panel's GDP figure is PPP; it was printed under "USD"."""
+    it = next(i for i in items if i.inputs["gdp_pc_usd"] is not None)
+    line = next(l for l in build_prompt(it, PromptStyle.BLIND).splitlines() if "GDP per capita" in l)
+    assert "purchasing power parity" in line
+    assert "USD" not in line
+
+
+def test_abstention_is_offered_without_saying_when_to_use_it(items):
+    text = build_prompt(items[0], PromptStyle.BLIND)
+    assert "never counted against you" in text
+    # The first wording said abstaining fits "sovereigns sitting on the
+    # boundary", and every country on this panel is one.
+    assert "boundary" not in text
+
+
+def test_no_askable_item_shows_a_missing_figure(items):
+    from quorum.adapters.sovereign_history import askable
+
+    asked = [it for it in items if askable(it)]
+    assert len(asked) == 3036
+    assert sum(1 for it in asked if it.agreement != "unanimous") == 437
+    for it in asked:
+        assert "not reported" not in build_prompt(it, PromptStyle.NAMED)
+    # Capable of failing: an item that is not askable does show one.
+    other = next(it for it in items if not askable(it))
+    assert "not reported" in build_prompt(other, PromptStyle.NAMED)

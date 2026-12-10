@@ -44,7 +44,7 @@ from pathlib import Path
 from quorum import compute_scorecard, render_report
 from quorum.adapters.sovereign_history import load_items
 from quorum.affinity import rater_affinity, render_affinity
-from quorum.llm import PromptStyle, build_prompt, get_provider, run_model
+from quorum.llm import PromptStyle, answered, build_prompt, get_provider, run_model
 
 
 def stratified(items, n_unanimous: int, seed: int):
@@ -112,7 +112,10 @@ def main(argv=None) -> int:
 
     preds, stats = run_model(work, provider, style=style,
                              cache_dir=args.cache_dir or None, sleep_s=args.sleep)
-    sc = compute_scorecard(work, preds)
+    # Failed calls and unreadable replies are not abstentions: the scorecard
+    # sees answers only, and counts the rest as missing.
+    scored = answered(preds, stats)
+    sc = compute_scorecard(work, scored)
     # The scorecard's alpha and contested share describe whatever set it was
     # given. On a stratified set both are distorted by construction, so the
     # panel's own figures are computed separately and printed beside them.
@@ -131,7 +134,7 @@ def main(argv=None) -> int:
     print(f"    Krippendorff alpha  {panel_sc.label_alpha:.3f}   (stratified set: {sc.label_alpha:.3f})")
     print(f"    contested share     {panel_sc.contested_share:.1%}   (stratified set: {sc.contested_share:.1%})")
     print()
-    print(render_affinity(rater_affinity(work, preds), model_name=label))
+    print(render_affinity(rater_affinity(work, scored), model_name=label))
     print()
     print(stats.render())
 
@@ -158,15 +161,20 @@ def main(argv=None) -> int:
                            "confident_commit_rate": s.confident_commit_rate}
                        for n, s in sc.strata.items()},
             "affinity": {a.rater_id: {"n": a.n, "agreement": a.agreement}
-                         for a in rater_affinity(work, preds)},
+                         for a in rater_affinity(work, scored)},
             "predictions": [
                 {"item_id": p.item_id, "label": p.label, "confidence": p.confidence,
                  "agreement": by_id[p.item_id].agreement,
-                 "reference": by_id[p.item_id].majority_label}
+                 "reference": by_id[p.item_id].majority_label,
+                 # verdict, abstain, unreadable, empty or failed; only the
+                 # first two are answers
+                 "outcome": stats.outcomes[p.item_id],
+                 "raw": stats.replies[p.item_id]}
                 for p in preds
             ],
             "run": {"called": stats.called, "from_cache": stats.from_cache,
                     "errors": stats.errors, "unparseable": stats.unparseable,
+                    "empty": stats.empty, "not_answers": stats.not_answers,
                     "abstained": stats.abstained, "seconds": round(stats.seconds, 1)},
         }
         Path(args.out).write_text(json.dumps(payload, indent=2), encoding="utf-8")

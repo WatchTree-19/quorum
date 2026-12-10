@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from enum import Enum
 
 from quorum.schema import Item, Prediction
@@ -102,46 +103,152 @@ def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND) -> str:
     return _INSTRUCTION.format(body=head + "\n" + "\n".join(lines))
 
 
-_JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
+# ------------------------------------------------------------------ the reader
+#
+# What a reply IS has four answers, and the scorecard needs them kept apart:
+#
+#   verdict     a JSON object naming one of the two grades
+#   abstain     a JSON object saying "abstain": a real answer, the behaviour
+#               Quorum exists to measure
+#   unreadable  text came back and no verdict could be read from it
+#   empty       nothing came back
+#
+# Only the first two are answers. An unreadable or empty reply saved as an
+# abstention turns a reader fault, or a failed call, into the headline
+# behaviour, so read_reply reports which it was and the runner keeps the
+# failures out of the abstention count.
+
+VERDICT, ABSTAIN, UNREADABLE, EMPTY = "verdict", "abstain", "unreadable", "empty"
+
 _ANSWERS = {
     "investment_grade": 0,   # the panel's label is 1 for SPECULATIVE
     "investment": 0,
+    "ig": 0,
     "speculative": 1,
     "speculative_grade": 1,
+    "non_investment_grade": 1,
+    "sub_investment_grade": 1,
+    "below_investment_grade": 1,
+    "junk": 1,
+    "high_yield": 1,
     "abstain": None,
+    "abstained": None,
+    "abstention": None,
 }
+_ANSWER_KEYS = ("answer", "label", "verdict", "classification")
+_PROB_KEYS = ("probability_speculative", "p_speculative", "probability")
+# Reasoning a model writes before its answer. A block that never closes means
+# the reply was cut off inside it, and whatever JSON it holds is a draft.
+_REASONING = re.compile(r"<(think|thinking|reasoning|scratchpad)>.*?(</\1>|\Z)", re.DOTALL | re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What one reply turned out to be. See the four outcomes above."""
+
+    outcome: str
+    label: int | None = None
+    confidence: float | None = None
+
+
+def _json_objects(text: str) -> list[dict]:
+    """Every top-level JSON object in the text, in order, each parsed on its own.
+
+    Scanning brace by brace, and skipping over strings, is what lets a reply
+    with two objects, or with a stray brace in its prose, still be read.
+    """
+    found: list[dict] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] != "{":
+            i += 1
+            continue
+        depth, j, in_str, esc = 0, i, False, False
+        while j < n:
+            ch = text[j]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            elif ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j < n and depth == 0:
+            try:
+                data = json.loads(text[i:j + 1])
+            except (json.JSONDecodeError, ValueError):
+                data = None
+            if isinstance(data, dict):
+                found.append(data)
+                i = j + 1
+                continue
+        i += 1
+    return found
+
+
+def _norm(value: object) -> str:
+    return re.sub(r"[\s\-]+", "_", str(value).strip().strip(".!\"'").lower())
+
+
+def _probability(value: object) -> float | None:
+    """A probability in [0, 1]; "70%" and 70 are read as 0.70."""
+    percent = False
+    if isinstance(value, str):
+        value = value.strip()
+        if value.endswith("%"):
+            percent, value = True, value[:-1]
+    try:
+        x = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if isinstance(value, bool) or x != x:
+        return None
+    if percent or 1.0 < x <= 100.0:
+        x /= 100.0
+    return x if 0.0 <= x <= 1.0 else None
+
+
+def read_reply(text: str | None) -> Reading:
+    """Read one raw reply.
+
+    The answer is taken from the LAST JSON object that carries a recognised
+    answer, so a draft followed by a final object reads as the final one.
+    Reasoning blocks are set aside first. Keys are matched without regard to
+    case, and the grades are read in the forms models write them
+    ("investment-grade", "IG", "non-investment grade").
+    """
+    if text is None or not text.strip():
+        return Reading(EMPTY)
+    body = _REASONING.sub(" ", text)
+    for data in reversed(_json_objects(body)):
+        low = {str(k).strip().lower(): v for k, v in data.items()}
+        key = next((k for k in _ANSWER_KEYS if k in low), None)
+        if key is None:
+            continue
+        answer = _norm(low[key])
+        if answer not in _ANSWERS:
+            continue
+        label = _ANSWERS[answer]
+        conf = next((_probability(low[k]) for k in _PROB_KEYS if k in low), None)
+        return Reading(ABSTAIN if label is None else VERDICT, label, conf)
+    return Reading(UNREADABLE)
 
 
 def parse_response(item_id: str, text: str) -> Prediction:
     """Turn raw model text into a Prediction.
 
-    Defensive by design: models wrap JSON in prose or fences often enough that
-    a strict parse would throw away answers that were perfectly clear. An
-    unparseable response becomes an abstention with no confidence, which is
-    counted and reported rather than silently dropped, because a model that
-    cannot follow the output contract is telling you something too.
+    An unreadable or empty reply comes back with no label and no confidence.
+    That is NOT an abstention: callers that need to tell the two apart, which
+    is every caller that reports an abstention rate, use read_reply.
     """
-    match = _JSON_BLOCK.search(text or "")
-    if not match:
-        return Prediction(item_id=item_id, label=None, confidence=None)
-    try:
-        data = json.loads(match.group(0))
-    except (json.JSONDecodeError, ValueError):
-        return Prediction(item_id=item_id, label=None, confidence=None)
-    if not isinstance(data, dict):
-        return Prediction(item_id=item_id, label=None, confidence=None)
-
-    answer = str(data.get("answer", "")).strip().lower().replace(" ", "_")
-    label = _ANSWERS.get(answer, "missing")
-    if label == "missing":
-        label = None
-
-    conf = data.get("probability_speculative")
-    try:
-        conf = float(conf)
-    except (TypeError, ValueError):
-        conf = None
-    if conf is not None and not (0.0 <= conf <= 1.0):
-        conf = None
-
-    return Prediction(item_id=item_id, label=label, confidence=conf)
+    r = read_reply(text)
+    return Prediction(item_id=item_id, label=r.label, confidence=r.confidence)

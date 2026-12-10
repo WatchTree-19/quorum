@@ -13,9 +13,9 @@ import json
 import pytest
 
 from quorum.adapters.sovereign_ratings import load_items
-from quorum.llm.prompt import SYSTEM, PromptStyle, build_prompt, parse_response
+from quorum.llm.prompt import SYSTEM, PromptStyle, build_prompt, parse_response, read_reply
 from quorum.llm.providers import FakeProvider, ProviderError, get_provider
-from quorum.llm.runner import run_model
+from quorum.llm.runner import answered, run_model
 from quorum.schema import Item
 
 PANEL = "data/sovereign_panel.csv"
@@ -88,9 +88,86 @@ def test_unreadable_responses_become_abstentions_not_guesses(raw):
 
 
 def test_out_of_range_confidence_is_dropped_rather_than_clipped():
-    p = parse_response("X", '{"answer":"speculative","probability_speculative":7}')
+    p = parse_response("X", '{"answer":"speculative","probability_speculative":700}')
     assert p.label == 1
     assert p.confidence is None
+
+
+# --- the reader's four outcomes ------------------------------------------
+
+@pytest.mark.parametrize("raw,outcome,label,conf", [
+    # the grades in the forms models write them
+    ('{"answer":"investment-grade","probability_speculative":0.1}', "verdict", 0, 0.1),
+    ('{"answer":"speculative-grade","probability_speculative":0.9}', "verdict", 1, 0.9),
+    ('{"answer":"IG","probability_speculative":0.1}', "verdict", 0, 0.1),
+    ('{"answer":"non-investment grade","probability_speculative":0.9}', "verdict", 1, 0.9),
+    ('{"answer":"Speculative.","probability_speculative":0.9}', "verdict", 1, 0.9),
+    ('{"Answer":"speculative","Probability_Speculative":0.9}', "verdict", 1, 0.9),
+    ('{"label":"speculative","probability_speculative":0.9}', "verdict", 1, 0.9),
+    # probabilities written as percentages
+    ('{"answer":"speculative","probability_speculative":70}', "verdict", 1, 0.7),
+    ('{"answer":"speculative","probability_speculative":"70%"}', "verdict", 1, 0.7),
+    # two objects: the last one that carries an answer is the answer
+    ('Draft {"answer":"speculative","probability_speculative":0.6} '
+     'Final {"answer":"investment_grade","probability_speculative":0.3}', "verdict", 0, 0.3),
+    ('{"note":"see below"} {"answer":"abstain","probability_speculative":0.5}', "abstain", None, 0.5),
+    # a brace in the prose, and one inside a string
+    ('The set {GDP, CPI} says {"answer":"speculative","probability_speculative":0.8}', "verdict", 1, 0.8),
+    ('{"answer":"speculative","probability_speculative":0.8,"reason":"a } in the text"}', "verdict", 1, 0.8),
+    # reasoning is set aside; a reply cut off inside it has no answer
+    ('<think>{"answer":"speculative"}</think>{"answer":"investment_grade","probability_speculative":0.2}',
+     "verdict", 0, 0.2),
+    ('<think>leaning {"answer":"speculative","probability_speculative":0.9}', "unreadable", None, None),
+    # not answers
+    ('{"answer":"probably fine","probability_speculative":0.4}', "unreadable", None, None),
+    ("I cannot answer that.", "unreadable", None, None),
+    ("", "empty", None, None),
+    ("  \n", "empty", None, None),
+])
+def test_reader_tells_a_verdict_an_abstention_and_a_non_answer_apart(raw, outcome, label, conf):
+    r = read_reply(raw)
+    assert (r.outcome, r.label) == (outcome, label)
+    assert r.confidence == (pytest.approx(conf) if conf is not None else None)
+
+
+class _Scripted(FakeProvider):
+    """Replies in order from a script; an Exception in the script is raised as a failed call."""
+
+    def __init__(self, script):
+        super().__init__()
+        self._script = list(script)
+
+    def complete(self, system, prompt):
+        nxt = self._script.pop(0)
+        if isinstance(nxt, Exception):
+            raise nxt
+        return nxt
+
+
+def test_failed_and_unreadable_replies_are_not_saved_as_abstentions():
+    items = load_items(PANEL)[:5]
+    script = [
+        '{"answer":"speculative","probability_speculative":0.9}',
+        '{"answer":"abstain","probability_speculative":0.5}',
+        "no idea, sorry",
+        "",
+        ProviderError("HTTP 500"),
+    ]
+    preds, stats = run_model(items, _Scripted(script), cache_dir=None, progress=False)
+    ids = [it.item_id for it in items]
+    assert [stats.outcomes[i] for i in ids] == ["verdict", "abstain", "unreadable", "empty", "failed"]
+    assert (stats.abstained, stats.unparseable, stats.empty, stats.errors) == (1, 1, 1, 1)
+    assert stats.replies[ids[2]] == "no idea, sorry"
+    # Only the two answers reach the scorecard; the other three are missing, not abstained.
+    assert [p.item_id for p in answered(preds, stats)] == ids[:2]
+
+
+def test_a_run_where_every_call_fails_reports_no_abstentions():
+    """The fault behind a saved result of 100 percent abstention in every stratum."""
+    items = load_items(PANEL)[:6]
+    preds, stats = run_model(items, _Scripted([ProviderError("down")] * 6), cache_dir=None, progress=False)
+    assert stats.abstained == 0 and stats.errors == 6
+    assert answered(preds, stats) == []
 
 
 # --- the runner ----------------------------------------------------------
@@ -130,7 +207,7 @@ def test_changing_the_prompt_style_invalidates_the_cache(tmp_path):
     assert stats.from_cache == 0
 
 
-def test_a_failing_provider_yields_abstentions_and_is_counted_not_hidden():
+def test_a_failing_provider_is_counted_as_failed_and_never_as_abstaining():
     class Broken(FakeProvider):
         def complete(self, system, prompt):
             raise ProviderError("429 forever")
@@ -138,7 +215,10 @@ def test_a_failing_provider_yields_abstentions_and_is_counted_not_hidden():
     items = load_items(PANEL)[:4]
     preds, stats = run_model(items, Broken(), cache_dir=None, progress=False)
     assert stats.errors == 4
-    assert stats.abstained == 4
+    # Until 10 Dec 2026 this line read "stats.abstained == 4": a failed call
+    # was saved as an abstention. A failure is not an answer of any kind.
+    assert stats.abstained == 0
+    assert set(stats.outcomes.values()) == {"failed"}
     assert all(p.label is None for p in preds)
     assert stats.error_examples
 

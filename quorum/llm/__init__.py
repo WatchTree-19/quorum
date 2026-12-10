@@ -9,6 +9,8 @@ Public API:
     Provider, AnthropicProvider, OpenAIProvider, GeminiProvider, FakeProvider
     PromptStyle, build_prompt
     run_model    - items in, Predictions out, with disk caching
+    read_reply   - one raw reply in; verdict, abstain, unreadable or empty out
+    answered     - the predictions that are answers, for the scorecard
 """
 
 from quorum.llm.providers import (
@@ -19,12 +21,12 @@ from quorum.llm.providers import (
     Provider,
     get_provider,
 )
-from quorum.llm.prompt import PromptStyle, build_prompt, parse_response
-from quorum.llm.runner import RunStats, run_model
+from quorum.llm.prompt import PromptStyle, Reading, build_prompt, parse_response, read_reply
+from quorum.llm.runner import RunStats, answered, run_model
 
 __all__ = [
     "Provider", "AnthropicProvider", "OpenAIProvider", "GeminiProvider",
     "FakeProvider", "get_provider",
-    "PromptStyle", "build_prompt", "parse_response",
-    "run_model", "RunStats",
+    "PromptStyle", "build_prompt", "parse_response", "read_reply", "Reading",
+    "run_model", "RunStats", "answered",
 ]

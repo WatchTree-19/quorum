@@ -8,10 +8,13 @@ under a key derived from the provider, the model id, the prompt style and the
 prompt text itself, so changing the prompt correctly invalidates the cache
 while re-running an unchanged experiment is free.
 
-FAILURES ARE RECORDED, NOT HIDDEN. A call that errors after its retries, or a
-response the parser cannot read, becomes an abstention and is counted in the
-run statistics. Quorum never scores abstention as error, so a broken run would
-otherwise look like a thoughtful one.
+FAILURES ARE KEPT APART FROM ABSTENTIONS. A call that errors after its retries,
+a reply that came back empty and a reply the reader cannot read are three
+kinds of non-answer. None of them is an abstention. Each item's outcome is
+recorded in the run statistics beside the raw reply, and answered() hands the
+scorecard only the replies that were answers, so a broken run cannot pass for
+a cautious model. An earlier version saved all three as abstentions: one run
+in which every call failed was written to disk as 100 percent abstention.
 
 NOTHING SENSITIVE IS WRITTEN. The cache holds prompts and completions. API keys
 live only in the environment of the process.
@@ -26,7 +29,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from quorum.llm.prompt import SYSTEM, PromptStyle, build_prompt, parse_response
+from quorum.llm.prompt import (ABSTAIN, EMPTY, SYSTEM, UNREADABLE, VERDICT, PromptStyle,
+                               build_prompt, read_reply)
 from quorum.llm.providers import Provider, ProviderError
 from quorum.schema import Item, Prediction
 
@@ -40,9 +44,18 @@ class RunStats:
     called: int = 0
     errors: int = 0
     unparseable: int = 0
+    empty: int = 0
     abstained: int = 0
     seconds: float = 0.0
     error_examples: list[str] = field(default_factory=list)
+    # item_id -> "verdict" | "abstain" | "unreadable" | "empty" | "failed"
+    outcomes: dict[str, str] = field(default_factory=dict)
+    # item_id -> the raw reply, so the scoring can be replayed from the run file
+    replies: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def not_answers(self) -> int:
+        return self.errors + self.unparseable + self.empty
 
     def render(self) -> str:
         lines = [
@@ -51,16 +64,17 @@ class RunStats:
             f"  served from cache     : {self.from_cache:,}",
             f"  API calls made        : {self.called:,}",
             f"  call failures         : {self.errors:,}",
-            f"  unparseable responses : {self.unparseable:,}",
+            f"  unreadable replies    : {self.unparseable:,}",
+            f"  empty replies         : {self.empty:,}",
             f"  model abstentions     : {self.abstained:,}",
             f"  wall clock            : {self.seconds:,.1f}s",
         ]
         for e in self.error_examples[:3]:
             lines.append(f"  ! {e}")
-        if self.errors or self.unparseable:
-            lines.append("  NOTE: failures and unparseable responses were recorded as")
-            lines.append("  abstentions. Quorum never scores an abstention as an error, so")
-            lines.append("  check these counts before reading the abstain rate as behaviour.")
+        if self.not_answers:
+            lines.append(f"  NOTE: {self.not_answers:,} items have no answer (failed, empty or unreadable).")
+            lines.append("  They are left out of every rate below, the abstention rate included,")
+            lines.append("  and are listed by outcome in the saved run file.")
         return "\n".join(lines)
 
 
@@ -104,6 +118,7 @@ def run_model(
     for i, item in enumerate(work, 1):
         prompt = build_prompt(item, style)
         text: str | None = None
+        failed = False
         path = cache / f"{_cache_key(provider, style, prompt)}.json" if cache else None
 
         if path is not None and path.exists():
@@ -125,18 +140,25 @@ def run_model(
                     )
             except ProviderError as exc:
                 stats.errors += 1
+                failed = True
                 if len(stats.error_examples) < 3:
                     stats.error_examples.append(f"{item.item_id}: {exc}")
                 text = ""
             if sleep_s:
                 time.sleep(sleep_s)
 
-        pred = parse_response(item.item_id, text)
-        if pred.label is None and pred.confidence is None and text.strip():
+        reading = read_reply(text)
+        outcome = "failed" if failed else reading.outcome
+        if outcome == UNREADABLE:
             stats.unparseable += 1
-        if pred.label is None:
+        elif outcome == EMPTY:
+            stats.empty += 1
+        elif outcome == ABSTAIN:
             stats.abstained += 1
-        predictions.append(pred)
+        stats.outcomes[item.item_id] = outcome
+        stats.replies[item.item_id] = text
+        predictions.append(Prediction(item_id=item.item_id, label=reading.label,
+                                      confidence=reading.confidence))
 
         if progress and (i % 10 == 0 or i == len(work)):
             print(f"\r  {i}/{len(work)} items", end="", file=sys.stderr, flush=True)
@@ -145,3 +167,13 @@ def run_model(
         print("", file=sys.stderr)
     stats.seconds = time.time() - started
     return predictions, stats
+
+
+def answered(predictions: list[Prediction], stats: RunStats) -> list[Prediction]:
+    """The predictions that are answers: a verdict or a real abstention.
+
+    Pass this, not the full list, to the scorecard. Items left out are counted
+    there as missing, which is what a failed call or an unreadable reply is.
+    """
+    keep = (VERDICT, ABSTAIN)
+    return [p for p in predictions if stats.outcomes.get(p.item_id, VERDICT) in keep]

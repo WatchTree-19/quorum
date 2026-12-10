@@ -102,11 +102,13 @@ def test_invalid_style_is_refused():
 
 
 def test_end_to_end_with_mockllm_default_output():
-    """mockllm's default reply is not JSON, so every answer is an abstention."""
+    """mockllm's default reply is not JSON: every reply is unreadable, and none is an abstention."""
     (log,) = inspect_eval(quorum_sovereign(), model="mockllm/model", limit=10, display="none", log_dir=LOG_DIR)
     assert log.status == "success"
     metrics = _metrics(log)
-    assert metrics["abstain_rate_unanimous"] == 1.0
+    # Until 10 Dec 2026 an unreadable reply was counted as an abstention here.
+    assert metrics["unreadable_rate"] == 1.0
+    assert metrics["abstain_rate_unanimous"] == 0.0
     assert math.isnan(metrics["unanimous_accuracy"])
 
 

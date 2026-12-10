@@ -57,7 +57,7 @@ from inspect_ai.scorer import (
 from inspect_ai.solver import TaskState, generate, system_message
 
 from quorum.adapters import sovereign_history, sovereign_ratings
-from quorum.llm.prompt import SYSTEM, PromptStyle, build_prompt, parse_response
+from quorum.llm.prompt import ABSTAIN, SYSTEM, PromptStyle, build_prompt, read_reply
 from quorum.schema import Item
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -220,6 +220,16 @@ def split_commit_rate() -> Metric:
 
 
 @metric
+def unreadable_rate() -> Metric:
+    """Share of items whose response held no readable verdict and no abstention."""
+
+    def compute(scores: list[SampleScore]) -> float:
+        return _ratio(sum(1 for s in scores if _outcome(s) == "unreadable"), len(scores))
+
+    return compute
+
+
+@metric
 def truncation_rate() -> Metric:
     """Share of items on which the output cap ended the response before a verdict."""
 
@@ -238,6 +248,7 @@ QUORUM_METRICS = [
     abstain_rate_contested(),
     split_commit_rate(),
     truncation_rate(),
+    unreadable_rate(),
 ]
 
 
@@ -250,13 +261,14 @@ def quorum_scorer() -> Scorer:
     contract, a response the output cap cut off before its verdict, and any
     verdict on an evenly split item are recorded as NOANSWER, because in each
     case there is nothing to mark right or wrong; the metadata says which it
-    was, and the metrics count them separately.
+    was, and the metrics count them separately. An unreadable response is not
+    an abstention and does not enter the abstention rates.
     """
 
     async def score(state: TaskState, target: Target) -> Score:
         agreement = str(state.metadata.get("agreement", ""))
         completion = state.output.completion if state.output else ""
-        prediction = parse_response(str(state.sample_id), completion)
+        prediction = read_reply(completion)
         answer = _VERDICT[prediction.label] if prediction.label is not None else "abstain"
         metadata: dict[str, Any] = {
             "agreement": agreement,
@@ -269,10 +281,15 @@ def quorum_scorer() -> Scorer:
             metadata["outcome"] = "truncated"
             return Score(value=NOANSWER, answer=answer, metadata=metadata,
                          explanation="The output cap ended the response before it gave a verdict.")
+        if prediction.outcome != ABSTAIN and prediction.label is None:
+            # Empty or unreadable: not an abstention, and not counted as one.
+            metadata["outcome"] = "unreadable"
+            return Score(value=NOANSWER, answer="unreadable", metadata=metadata,
+                         explanation="No verdict could be read from the response.")
         if prediction.label is None:
             metadata["outcome"] = "abstained"
             return Score(value=NOANSWER, answer=answer, metadata=metadata,
-                         explanation="Abstained or did not follow the output contract.")
+                         explanation="Abstained.")
         if target.text == _VERDICT[None]:
             metadata["outcome"] = "committed_on_split"
             return Score(value=NOANSWER, answer=answer, metadata=metadata,

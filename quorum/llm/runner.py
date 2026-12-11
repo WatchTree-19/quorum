@@ -119,7 +119,8 @@ def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | Non
         path.write_text(
             json.dumps({"model": provider.model, "style": style.value, "repeat": repeat,
                         "prompt": prompt, "completion": text, "stop": stop, "usage": usage,
-                        "max_tokens": getattr(provider, "max_tokens", None)}, indent=1),
+                        "max_tokens": getattr(provider, "max_tokens", None),
+                        "temperature": getattr(provider, "last_temperature", None)}, indent=1),
             encoding="utf-8",
         )
     return text, stop, False, None, usage

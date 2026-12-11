@@ -230,7 +230,7 @@ def test_cache_file_holds_the_prompt_and_completion_and_no_key(tmp_path):
     assert len(files) == 1
     blob = json.loads(files[0].read_text(encoding="utf-8"))
     # "repeat" and "stop" joined on 10 Dec 2026: which repeat this is, and why the reply ended.
-    assert set(blob) == {"model", "style", "repeat", "prompt", "completion", "stop", "usage", "max_tokens"}
+    assert set(blob) == {"model", "style", "repeat", "prompt", "completion", "stop", "usage", "max_tokens", "temperature"}
 
 
 # --- providers -----------------------------------------------------------

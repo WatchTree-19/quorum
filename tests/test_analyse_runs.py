@@ -273,3 +273,35 @@ def test_an_unexpected_error_in_one_call_does_not_end_the_run(tmp_path, monkeypa
     assert rm.main(["run", *_priced(tmp_path), "--limit", "40", "--styles", "named", "--workers", "1"]) == 0
     run = json.loads((tmp_path / "runs" / "fake-rule__named.json").read_text(encoding="utf-8"))
     assert len(run["predictions"]) == 40
+
+
+# ---- what temperature a reply was really asked with, added 11 December 2026 ----
+
+def test_the_run_file_records_the_temperature_each_reply_was_asked_with(tmp_path, monkeypatch):
+    # Data room asked whether the run file's temperature field records the fallback.
+    # It did not: it read the setting of a fresh provider. It now reads the replies.
+    from quorum.llm import providers
+
+    class Refuses(providers.BedrockProvider):
+        def _post(self, url, payload, headers):
+            if "temperature" in payload["inferenceConfig"]:
+                raise providers.ProviderError("bedrock HTTP 400: temperature is not supported for this model")
+            return {"output": {"message": {"content": [{"text": '{"answer": "abstain"}'}]}},
+                    "stopReason": "end_turn", "usage": {"inputTokens": 5, "outputTokens": 5}}
+
+    class Accepts(Refuses):
+        def _post(self, url, payload, headers):
+            payload = {**payload, "inferenceConfig": {}}
+            return Refuses._post(self, url, payload, headers)
+
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "x")
+    for cls, expect in ((Refuses, "provider_default"), (Accepts, "sent_0")):
+        monkeypatch.setitem(providers._REGISTRY, "bedrock", cls)
+        d = tmp_path / cls.__name__
+        models = d / "m.json"
+        d.mkdir()
+        models.write_text(json.dumps([{"provider": "bedrock", "model": "m", "label": "m"}]), encoding="utf-8")
+        assert rm.main(["run", "--models", str(models), "--out-dir", str(d / "runs"), "--cache-dir", str(d / "c"),
+                        "--ledger", str(d / "s.json"), "--limit", "12", "--styles", "named"]) == 0
+        run = json.loads((d / "runs" / "m__named.json").read_text(encoding="utf-8"))
+        assert run["temperature"][expect] == 12 and sum(run["temperature"].values()) == 12

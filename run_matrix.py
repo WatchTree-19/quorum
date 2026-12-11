@@ -94,6 +94,8 @@ def _provider(spec: dict, max_tokens: int):
     p = get_provider(spec["provider"], spec["model"])
     if hasattr(p, "max_tokens"):
         p.max_tokens = int(spec.get("max_tokens") or max_tokens)   # a model's own cap, if it has one
+    if spec.get("no_temperature") and hasattr(p, "send_temperature"):
+        p.send_temperature = False               # the test call showed this model refuses one
     return p
 
 
@@ -154,6 +156,7 @@ def probe(spec: dict, max_tokens: int) -> dict:
     r = read_reply(text)
     ok = r.outcome in ("abstain", "verdict")
     return {**out, "result": "ok" if ok else f"answered but read as {r.outcome}", "usage": p.last_usage,
+            "temperature_sent": getattr(p, "last_temperature", None),
             "seconds": round(time.time() - started, 1), "stop": p.last_stop, "reply": text[:200]}
 
 
@@ -204,6 +207,26 @@ def _needs_call(path: Path, provider) -> bool:
         return True
     cap = getattr(provider, "max_tokens", 0) or 0
     return saved.get("stop") == "max_tokens" and cap > (saved.get("max_tokens") or 0)
+
+
+def _temperature_tally(cache: Path, provider, style, prompts, repeat) -> dict:
+    """What each cached reply of this run was actually asked with. A model that
+    refuses a temperature is asked again without one, so this is read from the
+    replies themselves and not from the provider's setting."""
+    tally = {"sent_0": 0, "provider_default": 0, "not_recorded": 0}
+    for q in prompts:
+        path = cache / f"{_key(provider, style, q, repeat)}.json"
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if "temperature" not in saved:
+            tally["not_recorded"] += 1            # cached before 11 December 2026
+        elif saved["temperature"] is None:
+            tally["provider_default"] += 1
+        else:
+            tally["sent_0"] += 1
+    return tally
 
 
 class _CacheOnly:
@@ -259,7 +282,9 @@ def one_run(spec: dict, style: PromptStyle, items, work, sampling: dict, args, s
         "max_tokens": getattr(provider, "max_tokens", None), "sampling": sampling,
         "tokens": {"input": stats.input_tokens, "output": stats.output_tokens,
                    "distinct_prompts_counted": stats.prompts_with_usage},
-        "temperature": "0" if getattr(provider, "send_temperature", False) else "provider default", "n_items": len(work),
+        "temperature": _temperature_tally(cache, provider, style,
+                                          sorted({build_prompt(it, style, wording) for it in work}), repeat),
+        "n_items": len(work),
         "overall_accuracy": sc.overall_accuracy,
         "headline_contested_accuracy": sc.headline,
         "strata": {n: {"n": s.n, "scored": s.scored, "accuracy": s.accuracy, "abstain_rate": s.abstain_rate}
@@ -291,6 +316,9 @@ def _specs(args) -> list[dict]:
         res = probe(spec, args.max_tokens)
         print(f"preflight {spec['provider']}:{spec['model']}: {res['result']}"
               + (f"  {res.get('error', '')}" if res["result"] == "FAILED" else ""))
+        if res["result"] == "ok" and res.get("temperature_sent") is None and spec["provider"] in ("anthropic", "bedrock"):
+            spec["no_temperature"] = True
+            print("  this model takes no temperature setting: its provider's default applies")
         if res["result"] == "ok" and args.max_usd is not None and not spec.get("usd_per_mtok"):
             print("  left out: a spend cap is set and models.json gives this model no price")
         elif res["result"] == "ok":

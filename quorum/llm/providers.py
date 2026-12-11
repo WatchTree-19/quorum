@@ -45,6 +45,9 @@ class Provider:
     last_stop: str | None = field(default=None, init=False, repr=False, compare=False)
     # Tokens the last call was billed for, where the API says: {"input": n, "output": n}.
     last_usage: dict | None = field(default=None, init=False, repr=False, compare=False)
+    # The temperature the last successful call carried: 0.0, or None when none was
+    # sent (the provider's default applied, including after a model refused one).
+    last_temperature: float | None = field(default=None, init=False, repr=False, compare=False)
 
     def _note_usage(self, usage: dict | None, in_key: str, out_key: str) -> None:
         usage = usage or {}
@@ -140,6 +143,7 @@ class AnthropicProvider(Provider):
             data = self._post("https://api.anthropic.com/v1/messages", payload, self._headers())
         self.last_stop = "max_tokens" if data.get("stop_reason") == "max_tokens" else None
         self._note_usage(data.get("usage"), "input_tokens", "output_tokens")
+        self.last_temperature = payload.get("temperature")
         parts = [b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"]
         return "".join(parts)
 
@@ -269,6 +273,7 @@ class BedrockProvider(Provider):
             data = self._post(url, payload, self._headers())
         self.last_stop = "max_tokens" if data.get("stopReason") == "max_tokens" else None
         self._note_usage(data.get("usage"), "inputTokens", "outputTokens")
+        self.last_temperature = payload["inferenceConfig"].get("temperature")
         blocks = ((data.get("output") or {}).get("message") or {}).get("content") or []
         return "".join(b.get("text", "") for b in blocks if isinstance(b.get("text"), str))
 

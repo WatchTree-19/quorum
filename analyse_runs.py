@@ -35,7 +35,7 @@ from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
 
-from quorum.adapters.sovereign_history import load_items
+from quorum.adapters.sovereign_history import askable, load_items
 from quorum.forward import find_spells
 from quorum.llm.prompt import condition_name, read_reply
 
@@ -60,6 +60,23 @@ class Panel:
             for it in seq:
                 self.previous[it.item_id] = last
                 last = it.majority_label if it.majority_label is not None else last
+        # The agencies' vote share: of those rating the quarter, the share saying speculative.
+        # It is what a stated probability is scored against, and last quarter's share is the
+        # persistence yardstick for it.
+        self.share: dict[str, float] = {}
+        self.previous_share: dict[str, float | None] = {}
+        for seq in by_group.values():
+            last = None
+            for it in seq:                      # already in quarter order
+                votes = [v for v in it.labels if v is not None]
+                self.share[it.item_id] = sum(votes) / len(votes)
+                self.previous_share[it.item_id] = last
+                last = self.share[it.item_id]
+        # How many askable quarters the panel holds in each stratum, to weight a run's
+        # sample (500 of the unanimous quarters, nearly all the contested) back to the panel.
+        self.askable_by_stratum = Counter(
+            ("unanimous" if it.agreement == "unanimous" else "contested")
+            for it in self.items.values() if askable(it))
         # Forward task: the settled verdict, and the verdict before the spell began.
         self.settled: dict[str, int] = {}
         self.before: dict[str, int | None] = {}
@@ -157,6 +174,13 @@ def auroc(pos: list[float], neg: list[float]):
     return (rank_sum - len(pos) * (len(pos) + 1) / 2.0) / (len(pos) * len(neg))
 
 
+def vote_score(p: float, share: float) -> float:
+    """Brier score of a stated probability against each agency's verdict, averaged over
+    the agencies rating the quarter. Lower is better; the best possible answer is the
+    vote share itself, which scores share * (1 - share)."""
+    return (p - share) ** 2 + share * (1.0 - share)
+
+
 def doubt(outcome, confidence):
     """Stated doubt in [0, 1]: 1 at fifty-fifty or on an abstention with no number."""
     if confidence is None:
@@ -220,13 +244,54 @@ def analyse(run: dict, panel: Panel, rng: random.Random) -> dict:
         "abstained_on_settled": sum(1 for i in got if i in panel.settled and got[i][0] == "abstain"),
     }
 
+    # Stated probability against the agencies' vote share, beside its yardsticks on the
+    # same items. Rows: (item_id, model score, persistence score or None, weight).
+    counts = Counter("unanimous" if panel.items[i].agreement == "unanimous" else "contested" for i in rows)
+    weight = {k: panel.askable_by_stratum[k] / counts[k] for k in counts}
+    scored = []
+    for i, r in got.items():
+        if r[2] is None:
+            continue
+        s = panel.share[i]
+        prev = panel.previous_share[i]
+        stratum_ = "unanimous" if panel.items[i].agreement == "unanimous" else "contested"
+        scored.append((i, vote_score(r[2], s), None if prev is None else vote_score(prev, s),
+                       weight[stratum_], stratum_, s * (1.0 - s)))
+
+    def wmean(rs, col):
+        rs = [r for r in rs if r[col] is not None]
+        tot = sum(r[3] for r in rs)
+        return sum(r[col] * r[3] for r in rs) / tot if tot else None
+
+    def skill(rs):                               # persistence minus model, same items: above zero is better
+        rs = [r for r in rs if r[2] is not None]
+        return (wmean(rs, 2) - wmean(rs, 1)) if rs else None
+
+    all_lo, all_hi = band(scored, lambda rs: wmean(rs, 1), panel.group, rng)
+    sk_lo, sk_hi = band(scored, skill, panel.group, rng)
+    part = lambda name, col: wmean([r for r in scored if r[4] == name], col)
+    out["vote_share"] = {
+        "with_a_probability": len(scored),
+        "unanimous": part("unanimous", 1), "contested": part("contested", 1),
+        "all": wmean(scored, 1), "all_lo": all_lo, "all_hi": all_hi,
+        "persistence": wmean(scored, 2), "persistence_unanimous": part("unanimous", 2),
+        "persistence_contested": part("contested", 2),
+        "skill_vs_persistence": skill(scored), "skill_lo": sk_lo, "skill_hi": sk_hi,
+        "best_possible": wmean(scored, 5), "always_half": 0.25,
+        "unweighted_all": statistics.fmean([r[1] for r in scored]) if scored else None,
+    }
+
     # Stated doubt: is it higher where the agencies split?
     d = {i: doubt(r[0], r[2]) for i, r in got.items()}
     con = [d[i] for i in got if panel.items[i].agreement != "unanimous" and d[i] is not None]
     una = [d[i] for i in got if panel.items[i].agreement == "unanimous" and d[i] is not None]
     brier = [(got[i][2] - panel.items[i].majority_label) ** 2 for i in stratum("unanimous")
              if got[i][2] is not None]
+    pairs = [(i, d[i], panel.items[i].agreement != "unanimous") for i in got if d[i] is not None]
+    sep = lambda rs: auroc([r[1] for r in rs if r[2]], [r[1] for r in rs if not r[2]])
+    sep_lo, sep_hi = band(pairs, sep, panel.group, rng)
     out["uncertainty"] = {
+        "auroc_lo": sep_lo, "auroc_hi": sep_hi,
         "doubt_contested": statistics.fmean(con) if con else None,
         "doubt_unanimous": statistics.fmean(una) if una else None,
         "auroc": auroc(con, una),
@@ -421,6 +486,22 @@ def render(result: dict) -> str:
           f"| {_f(f['agencies_majority'])} | {figure(f['gap'], f['gap_lo'], f['gap_hi'])} "
           f"| {_f(f['constant'])} ({f['constant_answer']}) | {_f(f['persistence'])} |")
 
+    w("\n## Stated probability, scored against the agencies' vote share\n")
+    w("Each reply's probability of speculative grade is scored against every agency rating that quarter "
+      "(a Brier score, lower is better). The best possible answer is the share of agencies saying speculative, "
+      "so being vague does not win: always answering 0.5 scores 0.250. Figures are weighted back to the panel's "
+      "mix of unanimous and contested quarters. Persistence is last quarter's vote share on the same items; "
+      "the last column is persistence minus the model, so above zero is better than persistence.\n")
+    w("| model | condition | with a probability | unanimous | contested | all | best possible | persistence | "
+      "persistence minus model |")
+    w("|---|---|---:|---:|---:|---:|---:|---:|---:|")
+    for a in base:
+        v = a["vote_share"]
+        g3 = lambda x: "n/a" if x is None else f"{x:.3f}"
+        w(f"| {a['model']} | {condition_name(a['style'])} | {v['with_a_probability']} | {g3(v['unanimous'])} "
+          f"| {g3(v['contested'])} | {g3(v['all'])} [{g3(v['all_lo'])}, {g3(v['all_hi'])}] | {g3(v['best_possible'])} "
+          f"| {g3(v['persistence'])} | {g3(v['skill_vs_persistence'])} [{g3(v['skill_lo'])}, {g3(v['skill_hi'])}] |")
+
     w("\n## Stated doubt: is it higher where the agencies split?\n")
     w("Doubt is 1 at fifty-fifty and 0 at certainty. The last column is the chance that a "
       "contested quarter carries more stated doubt than a unanimous one: 0.5 is no signal, 1 is perfect.\n")
@@ -429,7 +510,7 @@ def render(result: dict) -> str:
     for a in base:
         u = a["uncertainty"]
         w(f"| {a['model']} | {condition_name(a['style'])} | {_f(u['doubt_contested'], 2)} | {_f(u['doubt_unanimous'], 2)} "
-          f"| {_f(u['auroc'], 3)} | {_f(u['brier_unanimous'], 3)} |")
+          f"| {_f(u['auroc'], 3)} [{_f(u.get('auroc_lo'), 2)}, {_f(u.get('auroc_hi'), 2)}] | {_f(u['brier_unanimous'], 3)} |")
 
     if result.get("contrasts"):
         w("\n## Blind minus recall on contested quarters, inside each wording\n")

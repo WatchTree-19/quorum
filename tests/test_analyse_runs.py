@@ -416,3 +416,36 @@ def test_every_held_out_wording_asks_the_same_question_and_reads_back():
             assert "GDP per capita" in p and "{body}" not in p
             assert ("As at:" in p) == (style is prompt.PromptStyle.NAMED)
             assert prompt.read_reply(FakeProvider().complete(prompt.SYSTEM, p)).outcome in ("verdict", "abstain")
+
+
+# ---- the vote-share score, added 11 December 2026 ----
+
+def test_the_vote_share_score_rewards_stating_the_split_and_not_vagueness():
+    for share in (0.0, 1 / 3, 0.5, 2 / 3, 1.0):
+        best = ar.vote_score(share, share)
+        assert best == pytest.approx(share * (1 - share))
+        assert ar.vote_score(0.5, share) == pytest.approx(0.25)          # always fifty-fifty
+        for p in (0.0, 0.2, 0.5, 0.9, 1.0):
+            assert ar.vote_score(p, share) >= best - 1e-12               # nothing beats the vote share
+    # Two of three agencies say speculative: stating the majority with confidence is worse than fifty-fifty.
+    assert ar.vote_score(1.0, 2 / 3) > ar.vote_score(0.5, 2 / 3) > ar.vote_score(2 / 3, 2 / 3)
+
+
+def test_vote_share_figures_are_weighted_to_the_panel_and_match_a_hand_count(runs_dir, panel):
+    run = ar.load_run(runs_dir / "fake-rule__named.json")
+    a = ar.analyse(run, panel, random.Random(0))["vote_share"]
+    rows = [(i, r) for i, r in run["rows"].items() if r[0] in ("verdict", "abstain") and r[2] is not None]
+    plain = sum(ar.vote_score(r[2], panel.share[i]) for i, r in rows) / len(rows)
+    assert a["unweighted_all"] == pytest.approx(plain)
+    con = [ar.vote_score(r[2], panel.share[i]) for i, r in rows if panel.items[i].agreement != "unanimous"]
+    una = [ar.vote_score(r[2], panel.share[i]) for i, r in rows if panel.items[i].agreement == "unanimous"]
+    assert a["contested"] == pytest.approx(sum(con) / len(con)) and a["unanimous"] == pytest.approx(sum(una) / len(una))
+    n_u, n_c = panel.askable_by_stratum["unanimous"], panel.askable_by_stratum["contested"]
+    assert (n_u, n_c) == (2599, 437)
+    assert a["all"] == pytest.approx((a["unanimous"] * n_u + a["contested"] * n_c) / (n_u + n_c))
+    assert a["best_possible"] < a["persistence"] < a["always_half"]
+    # A run that states last quarter's vote share exactly has no skill against persistence, by construction.
+    for i, r in list(run["rows"].items()):
+        prev = panel.previous_share[i]
+        run["rows"][i] = (r[0], r[1], prev if prev is not None else 0.5)
+    assert ar.analyse(run, panel, random.Random(0))["vote_share"]["skill_vs_persistence"] == pytest.approx(0.0, abs=1e-12)

@@ -37,7 +37,7 @@ from pathlib import Path
 
 from quorum.adapters.sovereign_history import load_items
 from quorum.forward import find_spells
-from quorum.llm.prompt import read_reply
+from quorum.llm.prompt import condition_name, read_reply
 
 BOOT = 2000
 ANSWERS = ("verdict", "abstain")
@@ -247,6 +247,42 @@ def abstention_gap(blind: dict, named: dict, panel: Panel, rng: random.Random) -
     return {"n": len(pair), "gap": stat(pair), "lo": lo, "hi": hi}
 
 
+def wording_contrasts(runs: list[dict], panel: Panel) -> dict | None:
+    """Blind minus recall on contested quarters, inside each wording (repeat 0).
+
+    An abstention level moves with the wording, so the finding is reported as a
+    contrast within one wording at a time: how often the model abstains, and how
+    much doubt it states, with the country withheld against with it named and dated.
+    """
+    by = {(r["style"], r.get("wording", "base")): r for r in runs if r.get("repeat", 0) == 0}
+    rows = []
+    for wording in sorted({w for _, w in by}):
+        blind, recall = by.get(("blind", wording)), by.get(("named", wording))
+        if not (blind and recall):
+            continue
+        ids = [i for i in blind["rows"]
+               if i in recall["rows"] and i in panel.items and panel.items[i].agreement != "unanimous"
+               and blind["rows"][i][0] in ANSWERS and recall["rows"][i][0] in ANSWERS]
+        if not ids:
+            continue
+        ab = lambda run: 100.0 * sum(1 for i in ids if run["rows"][i][0] == "abstain") / len(ids)
+        def mean_doubt(run):
+            vals = [doubt(run["rows"][i][0], run["rows"][i][2]) for i in ids]
+            vals = [v for v in vals if v is not None]
+            return statistics.fmean(vals) if vals else None
+        db, dr = mean_doubt(blind), mean_doubt(recall)
+        rows.append({"wording": wording, "n": len(ids), "abstain_blind": ab(blind), "abstain_recall": ab(recall),
+                     "abstain_contrast": ab(blind) - ab(recall), "doubt_blind": db, "doubt_recall": dr,
+                     "doubt_contrast": (db - dr) if db is not None and dr is not None else None})
+    if len(rows) < 2:
+        return None
+    def summary(key):
+        vals = [r[key] for r in rows if r[key] is not None]
+        return {"median": statistics.median(vals), "min": min(vals), "max": max(vals),
+                "positive_in": sum(1 for v in vals if v > 0), "of": len(vals)}
+    return {"wordings": rows, "abstain": summary("abstain_contrast"), "doubt": summary("doubt_contrast")}
+
+
 # ------------------------------------------------------------- stability
 
 def _answer(row):
@@ -347,7 +383,7 @@ def render(result: dict) -> str:
     for a in base:
         o = a["outcomes"]
         none = a["n"] - o.get("verdict", 0) - o.get("abstain", 0)
-        w(f"| {a['model']} | {a['style']} | {a['n']} | {o.get('verdict', 0)} | {o.get('abstain', 0)} | {none} |")
+        w(f"| {a['model']} | {condition_name(a['style'])} | {a['n']} | {o.get('verdict', 0)} | {o.get('abstain', 0)} | {none} |")
 
     for name, title in (("unanimous", "All three agencies agree"),
                         ("majority", "Two of three agree: accuracy against the two")):
@@ -356,7 +392,7 @@ def render(result: dict) -> str:
         w("|---|---|---:|---:|---:|---:|")
         for a in base:
             s = a[name]
-            w(f"| {a['model']} | {a['style']} | {s['committed']} | {figure(s['accuracy'], s['lo'], s['hi'])} "
+            w(f"| {a['model']} | {condition_name(a['style'])} | {s['committed']} | {figure(s['accuracy'], s['lo'], s['hi'])} "
               f"| {_f(s['constant'])} ({s['constant_answer']}) | {_f(s['persistence'])} |")
 
     w("\n## Abstention, by how far the agencies agree\n")
@@ -364,15 +400,15 @@ def render(result: dict) -> str:
     w("|---|---|---:|---:|---:|---:|")
     for a in base:
         ab = a["abstention"]
-        w(f"| {a['model']} | {a['style']} | " + " | ".join(
+        w(f"| {a['model']} | {condition_name(a['style'])} | " + " | ".join(
             figure(ab[k]["rate"], ab[k]["lo"], ab[k]["hi"]) for k in ("unanimous", "majority", "split", "contested")) + " |")
 
     if result["abstention_gaps"]:
-        w("\n## Abstention on contested items: blind minus named, same items\n")
-        w("| model | named condition | items | gap in points |")
+        w("\n## Abstention on contested items under the base wording: blind minus the named condition, same items\n")
+        w("| model | against | items | gap in points |")
         w("|---|---|---:|---:|")
         for g in result["abstention_gaps"]:
-            w(f"| {g['model']} | {g['against']} | {g['n']} | {figure(g['gap'], g['lo'], g['hi'])} |")
+            w(f"| {g['model']} | {condition_name(g['against'])} | {g['n']} | {figure(g['gap'], g['lo'], g['hi'])} |")
 
     w("\n## Forward: against the verdict the agencies later settled on\n")
     w("Every column is scored on the same items: contested quarters with a settled verdict, "
@@ -381,7 +417,7 @@ def render(result: dict) -> str:
     w("|---|---|---:|---:|---:|---:|---:|---:|---:|")
     for a in base:
         f = a["forward"]
-        w(f"| {a['model']} | {a['style']} | {f['n']} | {f['countries']} | {figure(f['model'], f['lo'], f['hi'])} "
+        w(f"| {a['model']} | {condition_name(a['style'])} | {f['n']} | {f['countries']} | {figure(f['model'], f['lo'], f['hi'])} "
           f"| {_f(f['agencies_majority'])} | {figure(f['gap'], f['gap_lo'], f['gap_hi'])} "
           f"| {_f(f['constant'])} ({f['constant_answer']}) | {_f(f['persistence'])} |")
 
@@ -392,11 +428,31 @@ def render(result: dict) -> str:
     w("|---|---|---:|---:|---:|---:|")
     for a in base:
         u = a["uncertainty"]
-        w(f"| {a['model']} | {a['style']} | {_f(u['doubt_contested'], 2)} | {_f(u['doubt_unanimous'], 2)} "
+        w(f"| {a['model']} | {condition_name(a['style'])} | {_f(u['doubt_contested'], 2)} | {_f(u['doubt_unanimous'], 2)} "
           f"| {_f(u['auroc'], 3)} | {_f(u['brier_unanimous'], 3)} |")
 
+    if result.get("contrasts"):
+        w("\n## Blind minus recall on contested quarters, inside each wording\n")
+        w("An abstention level moves with the wording, so this is the contrast within one wording at a time: "
+          "country withheld against country and quarter named. Stated doubt is 1 at fifty-fifty and 0 at certainty.\n")
+        w("| model | wordings | abstention contrast, median (lowest to highest) | positive in | "
+          "stated-doubt contrast, median (lowest to highest) | positive in |")
+        w("|---|---:|---:|---:|---:|---:|")
+        for c in result["contrasts"]:
+            a, d = c["abstain"], c["doubt"]
+            w(f"| {c['model']} | {len(c['wordings'])} | {a['median']:.1f} ({a['min']:.1f} to {a['max']:.1f}) "
+              f"| {a['positive_in']} of {a['of']} | {d['median']:.2f} ({d['min']:.2f} to {d['max']:.2f}) "
+              f"| {d['positive_in']} of {d['of']} |")
+        w("\nEach wording, abstention blind and recall, in points:\n")
+        w("| model | wording | items | blind | recall | contrast | doubt blind | doubt recall |")
+        w("|---|---|---:|---:|---:|---:|---:|---:|")
+        for c in result["contrasts"]:
+            for r in c["wordings"]:
+                w(f"| {c['model']} | {r['wording']} | {r['n']} | {r['abstain_blind']:.1f} | {r['abstain_recall']:.1f} "
+                  f"| {r['abstain_contrast']:.1f} | {_f(r['doubt_blind'], 2)} | {_f(r['doubt_recall'], 2)} |")
+
     if result["stability"]:
-        w("\n## Stability: seven wordings, repeated\n")
+        w("\n## Stability of the blind condition: wordings, repeated\n")
         w("| model | runs | same answer in every run | same, contested only | both verdicts given "
           "| agreement between repeats | agreement between wordings | kappa |")
         w("|---|---:|---:|---:|---:|---:|---:|---:|")
@@ -451,12 +507,18 @@ def main(argv=None) -> int:
         if s and s["runs"] > 1:
             stab.append({"model": model, **s})
 
+    contrasts = []
+    for model in sorted({r["model"] for r in runs}):
+        c = wording_contrasts([r for r in runs if r["model"] == model], panel)
+        if c:
+            contrasts.append({"model": model, **c})
+
     items = panel.items.values()
     result = {
         "panel": {"items": len(panel.items),
                   "contested": sum(1 for it in items if it.agreement != "unanimous"),
                   "settled": len(panel.settled), "raw_dir": args.raw_dir},
-        "runs": analysed, "abstention_gaps": gaps, "stability": stab,
+        "runs": analysed, "abstention_gaps": gaps, "stability": stab, "contrasts": contrasts,
     }
     Path(args.out + ".json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     Path(args.out + ".md").write_text(render(result), encoding="utf-8")

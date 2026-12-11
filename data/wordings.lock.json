@@ -1,0 +1,21 @@
+{
+ "note": "The text of each wording around a fixed sovereign block, frozen before it is run. The seven built-in wordings were written by Pickup on 10 Dec 2026, entered the repo in commit 5147e3d and have not changed since; they were first run that night. A held-out wording is added here when its file arrives and before its first run.",
+ "written_by": {
+  "base": "Pickup",
+  "options_reversed": "Pickup",
+  "label_verdict": "Pickup",
+  "item_first": "Pickup",
+  "markdown": "Pickup",
+  "preamble": "Pickup",
+  "whitespace": "Pickup"
+ },
+ "sha256": {
+  "base": "b570e60068754e627227832a85292d9000063ba7c037138ac09fbedaf36e5ef6",
+  "options_reversed": "97702cbbd4e11d0d4e8db0d02eba2474262f5c91bc43ea9af084468b13f5a60d",
+  "label_verdict": "fa223f8b8ec930caba55d7fd0e499df195074b6d5bdb19c9ab35d203c3dfce5d",
+  "item_first": "5f7b770965e4f4787d01ab182484f8e777010513dbd94fca400af93687cdf0f2",
+  "markdown": "06131886d3dab536ec8792fe1ccba88daefa157153fdfd58505259254870e668",
+  "preamble": "5c059cb0b2ccb92f1d06c670cb988bf339e1ba08f36d552550229caf77a3d23a",
+  "whitespace": "cf78546cb3356c4fc2ad50e67bb28c16b4d4113bb40e6995e8ff828e93d31df1"
+ }
+}

@@ -22,8 +22,10 @@ the same breath as the two substantive answers.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from pathlib import Path
 from dataclasses import dataclass
 from enum import Enum
 
@@ -99,14 +101,75 @@ def _fmt(value: float | None, unit: str) -> str:
 WORDINGS = ("base", "options_reversed", "label_verdict", "item_first",
             "markdown", "preamble", "whitespace")
 
+# What each condition tests, as the results name it (11 December 2026). The
+# first runs showed that a model given the country and the quarter recites the
+# rating record, and that one given the country without a date answers where
+# the country ended up. The internal values stay as they were, because they are
+# part of every cached reply's key and of the published run files.
+CONDITIONS = {"blind": "blind", "named_undated": "hindsight", "named": "recall"}
+
+
+def condition_name(style) -> str:
+    """The name a condition goes by in results: blind, hindsight or recall."""
+    return CONDITIONS[getattr(style, "value", style)]
+
+
+def parse_style(text: str) -> PromptStyle:
+    """A condition by either name: 'recall' or 'named', 'hindsight' or 'named_undated', 'blind'."""
+    text = text.strip().lower()
+    for value, name in CONDITIONS.items():
+        if text in (value, name):
+            return PromptStyle(value)
+    raise ValueError(f"unknown condition {text!r}; use one of {sorted(set(CONDITIONS) | set(CONDITIONS.values()))}")
+
+
+# Held-out wordings: whole-prompt templates written by someone who has not seen
+# any result, one text file each under data/wordings/, with the sovereign block
+# marked {body}. They test that a finding holds on wordings its author never saw.
+WORDINGS_DIR = Path(__file__).resolve().parents[2] / "data" / "wordings"
+
+
+def file_wordings(directory: Path | None = None) -> dict[str, str]:
+    directory = directory or WORDINGS_DIR
+    out = {}
+    if directory.is_dir():
+        for path in sorted(directory.glob("*.txt")):
+            text = path.read_text(encoding="utf-8")
+            if text.count("{body}") != 1:
+                raise ValueError(f"{path.name}: a wording file must contain {{body}} exactly once")
+            out[path.stem] = text
+    clash = set(out) & set(WORDINGS)
+    if clash:
+        raise ValueError(f"wording files reuse built-in names: {sorted(clash)}")
+    return out
+
+
+def all_wordings() -> tuple[str, ...]:
+    return WORDINGS + tuple(file_wordings())
+
+
+def wording_fingerprints() -> dict[str, str]:
+    """A hash of each wording's text around a fixed sovereign block, so the set
+    can be frozen before a run and any later change to a wording shows."""
+    marker = "Sovereign: <<BODY>>"
+    prints = {"base": hashlib.sha256(_INSTRUCTION.format(body=marker).encode("utf-8")).hexdigest()}
+    for name in WORDINGS[1:]:
+        prints[name] = hashlib.sha256(_reworded(marker, name).encode("utf-8")).hexdigest()
+    for name, text in file_wordings().items():
+        prints[name] = hashlib.sha256(text.replace("{body}", marker).encode("utf-8")).hexdigest()
+    return prints
+
 
 def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND, wording: str = "base") -> str:
     """Render one item as a prompt. Ratings are never included, in either style.
 
     `wording` is one of WORDINGS; "base" is the prompt every headline run uses.
     """
+    held_out = None
     if wording not in WORDINGS:
-        raise ValueError(f"wording must be one of {WORDINGS}, got {wording!r}")
+        held_out = file_wordings().get(wording)
+        if held_out is None:
+            raise ValueError(f"wording must be one of {all_wordings()}, got {wording!r}")
     inp = item.inputs
     # The history panel carries GDP per capita at purchasing power parity
     # (constant 2021 international dollars); the snapshot carries current US
@@ -134,6 +197,8 @@ def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND, wording: st
     body = head + "\n" + "\n".join(lines)
     if wording == "base":
         return _INSTRUCTION.format(body=body)
+    if held_out is not None:
+        return held_out.replace("{body}", body)
     return _reworded(body, wording)
 
 

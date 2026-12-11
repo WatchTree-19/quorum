@@ -305,3 +305,91 @@ def test_the_run_file_records_the_temperature_each_reply_was_asked_with(tmp_path
                         "--ledger", str(d / "s.json"), "--limit", "12", "--styles", "named"]) == 0
         run = json.loads((d / "runs" / "m__named.json").read_text(encoding="utf-8"))
         assert run["temperature"][expect] == 12 and sum(run["temperature"].values()) == 12
+
+
+# ---- condition names, frozen wordings and held-out wording files, 11 December 2026 ----
+
+def test_conditions_go_by_what_they_test_and_keep_their_cache_values():
+    from quorum.llm.prompt import PromptStyle, condition_name, parse_style
+    assert [condition_name(s) for s in (PromptStyle.BLIND, PromptStyle.NAMED_UNDATED, PromptStyle.NAMED)] == \
+        ["blind", "hindsight", "recall"]
+    assert parse_style("recall") is PromptStyle.NAMED and parse_style("named") is PromptStyle.NAMED
+    assert parse_style("hindsight") is PromptStyle.NAMED_UNDATED and parse_style("Blind") is PromptStyle.BLIND
+    assert PromptStyle.NAMED.value == "named"            # part of every cached reply's key
+    with pytest.raises(ValueError):
+        parse_style("foresight")
+
+
+def test_the_seven_wordings_are_frozen_as_they_were_run():
+    from quorum.llm import prompt
+    lock = json.loads(open("data/wordings.lock.json", encoding="utf-8").read())
+    prints = prompt.wording_fingerprints()
+    assert set(prompt.WORDINGS) <= set(lock["sha256"])
+    for name in prints:
+        assert lock["sha256"].get(name) == prints[name], f"wording {name!r} is not frozen as it now reads"
+    assert set(lock["written_by"]) == set(lock["sha256"])
+
+
+def test_a_changed_or_unfrozen_wording_stops_the_stability_stage(tmp_path, monkeypatch, capsys):
+    from quorum.llm import prompt
+    monkeypatch.setattr(rm, "_locked_wordings", lambda: {**prompt.wording_fingerprints(), "markdown": "0" * 64})
+    assert rm.main(["stability", *_priced(tmp_path), "--limit", "5"]) == 1
+    out = capsys.readouterr().out
+    assert "markdown" in out and "frozen before it is run" in out
+    assert not (tmp_path / "runs").exists()
+
+
+def test_a_held_out_wording_file_is_a_wording(tmp_path, monkeypatch):
+    from quorum.llm import prompt
+    from quorum.adapters.sovereign_history import askable, load_items as load_history
+    (tmp_path / "heldout_a.txt").write_text(
+        'Decide: investment grade (BBB- / Baa3 or better) or speculative grade (BB+ / Ba1 or worse)?\n\n{body}\n\n'
+        'Reply with JSON only: {"answer": "investment_grade" | "speculative" | "abstain", '
+        '"probability_speculative": <0 to 1>, "reason": "<short>"}\n', encoding="utf-8")
+    monkeypatch.setattr(prompt, "WORDINGS_DIR", tmp_path)
+    item = next(it for it in load_history("data/history_raw") if askable(it))
+    text = prompt.build_prompt(item, prompt.PromptStyle.NAMED, "heldout_a")
+    assert "{body}" not in text and "As at:" in text and text.startswith("Decide:")
+    assert "heldout_a" in prompt.all_wordings() and "heldout_a" in prompt.wording_fingerprints()
+    (tmp_path / "bad.txt").write_text("no marker here", encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly once"):
+        prompt.file_wordings()
+
+
+def test_stability_runs_the_conditions_and_wordings_it_is_given(tmp_path):
+    common = _priced(tmp_path)
+    assert rm.main(["stability", *common, "--limit", "10", "--repeats", "1",
+                    "--stability-styles", "blind,recall", "--wordings", "base,markdown"]) == 0
+    names = sorted(p.name for p in (tmp_path / "runs").glob("*.json"))
+    assert names == ["fake-rule__blind.json", "fake-rule__blind__markdown__r0.json",
+                     "fake-rule__named.json", "fake-rule__named__markdown__r0.json"]
+    run = json.loads((tmp_path / "runs" / "fake-rule__named__markdown__r0.json").read_text(encoding="utf-8"))
+    assert run["condition"] == "recall" and run["style"] == "named" and len(run["wording_fingerprint"]) == 64
+
+
+def test_the_contrast_is_taken_inside_each_wording(tmp_path, panel, monkeypatch):
+    monkeypatch.setattr(ar, "BOOT", 20)
+    common = _priced(tmp_path)
+    assert rm.main(["stability", *common, "--repeats", "1", "--stability-styles", "blind,recall",
+                    "--wordings", "base,markdown,item_first"]) == 0
+    runs = [ar.load_run(f) for f in sorted((tmp_path / "runs").glob("*.json"))]
+    c = ar.wording_contrasts(runs, panel)
+    assert [r["wording"] for r in c["wordings"]] == ["base", "item_first", "markdown"]
+    # Checked by hand for one wording: abstention blind minus recall on contested items answered in both.
+    by = {(r["style"], r["wording"]): r for r in runs}
+    b, n = by[("blind", "markdown")], by[("named", "markdown")]
+    ids = [i for i in b["rows"] if panel.items[i].agreement != "unanimous"]
+    hand = 100.0 * (sum(b["rows"][i][0] == "abstain" for i in ids) - sum(n["rows"][i][0] == "abstain" for i in ids)) / len(ids)
+    row = next(r for r in c["wordings"] if r["wording"] == "markdown")
+    assert row["abstain_contrast"] == pytest.approx(hand) and row["n"] == len(ids)
+    assert c["abstain"]["of"] == 3
+    # Force recall to abstain everywhere in one wording: that wording's contrast turns negative.
+    for i in ids:
+        n["rows"][i] = ("abstain", None, 0.5)
+    c2 = ar.wording_contrasts(runs, panel)
+    assert next(r for r in c2["wordings"] if r["wording"] == "markdown")["abstain_contrast"] < 0
+    assert c2["abstain"]["positive_in"] <= 2
+    out = tmp_path / "a"
+    assert ar.main(["--runs", str(tmp_path / "runs"), "--out", str(out)]) == 0
+    text = (tmp_path / "a.md").read_text(encoding="utf-8")
+    assert "inside each wording" in text and "| recall |" in text and "named_undated" not in text

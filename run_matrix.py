@@ -30,7 +30,8 @@ from pathlib import Path
 from quorum import compute_scorecard
 from quorum.adapters.sovereign_history import askable, load_items
 from quorum.llm import PromptStyle, answered, build_prompt, run_model
-from quorum.llm.prompt import PROMPT_VERSION, SYSTEM, WORDINGS, read_reply
+from quorum.llm.prompt import (PROMPT_VERSION, SYSTEM, WORDINGS, all_wordings, condition_name,
+                               parse_style, read_reply, wording_fingerprints)
 from quorum.llm.providers import REQUIRED_ENV, ProviderError, get_provider, missing_env
 from quorum.llm.runner import fetch
 from run_llm_history import stratified
@@ -277,7 +278,8 @@ def one_run(spec: dict, style: PromptStyle, items, work, sampling: dict, args, s
     by_id = {it.item_id: it for it in work}
     payload = {
         "model": label, "provider": spec["provider"], "model_id": spec["model"],
-        "style": style.value, "wording": wording, "repeat": repeat,
+        "style": style.value, "condition": condition_name(style), "wording": wording, "repeat": repeat,
+        "wording_fingerprint": wording_fingerprints()[wording],
         "panel": "sovereign_history", "raw_dir": args.raw_dir, "prompt_version": PROMPT_VERSION,
         "max_tokens": getattr(provider, "max_tokens", None), "sampling": sampling,
         "tokens": {"input": stats.input_tokens, "output": stats.output_tokens,
@@ -335,7 +337,7 @@ def run(args) -> int:
     if not specs:
         return 1
     items, work, sampling = work_set(args.raw_dir, args.unanimous, args.seed, args.limit)
-    styles = [PromptStyle(s) for s in args.styles.split(",")]
+    styles = [parse_style(s) for s in args.styles.split(",")]
     print(f"Panel {len(items):,} country-quarters; asking about {len(work):,} "
           f"({sampling['contested_scored']} contested, {sampling['unanimous_scored']} unanimous).")
     print(f"Up to {len(specs) * len(styles) * len(work):,} calls; anything already cached is free.")
@@ -357,18 +359,38 @@ def stability(args) -> int:
         print("No model in the list carries \"stability\": true and passed the preflight.")
         return 1
     items, work, sampling = work_set(args.raw_dir, args.unanimous, args.seed, args.limit)
-    print(f"Up to {len(specs) * len(WORDINGS) * args.repeats * len(work):,} calls; anything already cached is free.")
+    styles = [parse_style(s) for s in args.stability_styles.split(",")]
+    wordings = all_wordings() if args.wordings == "all" else tuple(w.strip() for w in args.wordings.split(","))
+    unknown = [w for w in wordings if w not in all_wordings()]
+    if unknown:
+        print(f"STOPPED: unknown wording {unknown}; the set is {all_wordings()}.")
+        return 1
+    locked = _locked_wordings()
+    moved = [w for w in wordings if locked.get(w) != wording_fingerprints()[w]]
+    if moved:
+        print(f"STOPPED: these wordings are not in data/wordings.lock.json as they now read: {moved}. "
+              "A wording is frozen before it is run.")
+        return 1
+    print(f"Up to {len(specs) * len(styles) * len(wordings) * args.repeats * len(work):,} calls; "
+          "anything already cached is free.")
     spend = _spend(args)
     try:
         for spec in specs:
-            print(f"\n{spec.get('label') or spec['model']}: {len(WORDINGS)} wordings by {args.repeats} repeats, blind")
-            for wording in WORDINGS:
-                for repeat in range(args.repeats):
-                    one_run(spec, PromptStyle.BLIND, items, work, sampling, args, spend, wording, repeat)
+            print(f"\n{spec.get('label') or spec['model']}: {len(wordings)} wordings by {args.repeats} repeats, "
+                  + " and ".join(condition_name(s) for s in styles))
+            for style in styles:
+                for wording in wordings:
+                    for repeat in range(args.repeats):
+                        one_run(spec, style, items, work, sampling, args, spend, wording, repeat)
     except NotAsked as stopped:
         return _capped(spend, stopped)
     print(f"\nDONE. Bill so far ${spend.total:,.2f}. Tell Claude 'stability done'.")
     return 0
+
+
+def _locked_wordings() -> dict:
+    path = Path(__file__).resolve().parent / "data" / "wordings.lock.json"
+    return json.loads(path.read_text(encoding="utf-8"))["sha256"] if path.exists() else {}
 
 
 def _spend(args) -> Spend:
@@ -399,6 +421,10 @@ def main(argv=None) -> int:
         p.add_argument("--styles", default=",".join(STYLES))
         p.add_argument("--workers", type=int, default=8)
         p.add_argument("--repeats", type=int, default=3)
+        p.add_argument("--stability-styles", default="blind",
+                       help="stability: conditions to run across the wordings, e.g. blind,recall")
+        p.add_argument("--wordings", default=",".join(WORDINGS),
+                       help="stability: a comma list, or 'all' to add the held-out files under data/wordings")
         p.add_argument("--limit", type=int, default=None, help="Ask only the first N items: a cheap trial run.")
         p.add_argument("--max-tokens", type=int, default=4000,
                        help="Output cap. Generous so reasoning models can finish; short answers cost what they use.")

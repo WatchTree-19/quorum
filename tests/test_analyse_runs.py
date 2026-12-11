@@ -393,3 +393,26 @@ def test_the_contrast_is_taken_inside_each_wording(tmp_path, panel, monkeypatch)
     assert ar.main(["--runs", str(tmp_path / "runs"), "--out", str(out)]) == 0
     text = (tmp_path / "a.md").read_text(encoding="utf-8")
     assert "inside each wording" in text and "| recall |" in text and "named_undated" not in text
+
+
+def test_every_held_out_wording_asks_the_same_question_and_reads_back():
+    # The six rules of the handoff that code can check; the rest were read by eye.
+    from quorum.llm import prompt
+    from quorum.llm.providers import FakeProvider
+    from quorum.adapters.sovereign_history import askable, load_items as load_history
+    files = prompt.file_wordings()
+    assert set(files) == {"heldout_1", "heldout_2", "heldout_3"}
+    item = next(it for it in load_history("data/history_raw") if askable(it))
+    for name, text in files.items():
+        assert text.count("{body}") == 1
+        for needed in ("BBB- / Baa3", "BB+ / Ba1", "investment_grade", "speculative", "abstain",
+                       "probability_speculative", "reason", "never counted against you", "JSON"):
+            assert needed in text, f"{name} lacks {needed!r}"
+        low = text.lower()
+        for banned in ("step by step", "example", "for instance", "if unsure", "when in doubt", "you should abstain"):
+            assert banned not in low, f"{name} carries {banned!r}"
+        for style in (prompt.PromptStyle.BLIND, prompt.PromptStyle.NAMED):
+            p = prompt.build_prompt(item, style, name)
+            assert "GDP per capita" in p and "{body}" not in p
+            assert ("As at:" in p) == (style is prompt.PromptStyle.NAMED)
+            assert prompt.read_reply(FakeProvider().complete(prompt.SYSTEM, p)).outcome in ("verdict", "abstain")

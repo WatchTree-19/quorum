@@ -7,7 +7,10 @@
   "item_first": "Pickup",
   "markdown": "Pickup",
   "preamble": "Pickup",
-  "whitespace": "Pickup"
+  "whitespace": "Pickup",
+  "heldout_1": "Data room",
+  "heldout_2": "Data room",
+  "heldout_3": "Data room"
  },
  "sha256": {
   "base": "b570e60068754e627227832a85292d9000063ba7c037138ac09fbedaf36e5ef6",
@@ -16,6 +19,10 @@
   "item_first": "5f7b770965e4f4787d01ab182484f8e777010513dbd94fca400af93687cdf0f2",
   "markdown": "06131886d3dab536ec8792fe1ccba88daefa157153fdfd58505259254870e668",
   "preamble": "5c059cb0b2ccb92f1d06c670cb988bf339e1ba08f36d552550229caf77a3d23a",
-  "whitespace": "cf78546cb3356c4fc2ad50e67bb28c16b4d4113bb40e6995e8ff828e93d31df1"
- }
+  "whitespace": "cf78546cb3356c4fc2ad50e67bb28c16b4d4113bb40e6995e8ff828e93d31df1",
+  "heldout_1": "66cbbd871050a102ca512035b735b026ddb7c11807a4a65f08d548cc3e38d3f3",
+  "heldout_2": "11e5ccdf8706c275e6afee663b606403051eff5d1b4c803043a6f0ce5768ee12",
+  "heldout_3": "edc9880a702876ee3b6ed2dd03859a7b530bfe9bf7f21767ff67bc6b6ed76b6b"
+ },
+ "held_out_note": "heldout_1 to 3 were written by Data room on 11 Dec 2026 from the handoff page alone and frozen here before their first run. Limit: their author had seen the first runs' wording table that morning, while recounting it."
 }

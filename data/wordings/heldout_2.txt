@@ -1,0 +1,9 @@
+Task: decide whether the sovereign below is investment grade (BBB- / Baa3 or better on the major agency scales) or speculative grade (BB+ / Ba1 or worse).
+Allowed answers: investment_grade, speculative, abstain. Abstaining is a legitimate answer and is never counted against you.
+
+{body}
+
+Output format, one JSON object and no other text:
+  answer                    -> "investment_grade", "speculative" or "abstain"
+  probability_speculative   -> your honest credence, between 0 and 1, that the sovereign is speculative grade (give it even when you abstain)
+  reason                    -> one short sentence

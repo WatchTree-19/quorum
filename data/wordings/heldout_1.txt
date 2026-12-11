@@ -1,0 +1,12 @@
+Is this sovereign investment grade or speculative grade?
+
+The dividing line is the one the major agencies use: BBB- / Baa3 or better is investment grade, and BB+ / Ba1 or worse is speculative grade.
+
+{body}
+
+Reply with one JSON object and nothing else. It has three keys:
+- "answer": one of "investment_grade", "speculative" or "abstain"
+- "probability_speculative": a number from 0 to 1, your honest credence that the sovereign is speculative grade, given even if you abstain
+- "reason": one short sentence
+
+You may answer "abstain"; an abstention is never counted against you.

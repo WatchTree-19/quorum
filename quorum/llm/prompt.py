@@ -123,9 +123,9 @@ def parse_style(text: str) -> PromptStyle:
     raise ValueError(f"unknown condition {text!r}; use one of {sorted(set(CONDITIONS) | set(CONDITIONS.values()))}")
 
 
-# Held-out wordings: whole-prompt templates written by someone who has not seen
-# any result, one text file each under data/wordings/, with the sovereign block
-# marked {body}. They test that a finding holds on wordings its author never saw.
+# Wording files: whole-prompt templates, one text file each under data/wordings/,
+# with the sovereign block marked {body}. Each is frozen by hash in
+# data/wordings.lock.json before its first run.
 WORDINGS_DIR = Path(__file__).resolve().parents[2] / "data" / "wordings"
 
 
@@ -165,10 +165,10 @@ def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND, wording: st
 
     `wording` is one of WORDINGS; "base" is the prompt every headline run uses.
     """
-    held_out = None
+    from_file = None
     if wording not in WORDINGS:
-        held_out = file_wordings().get(wording)
-        if held_out is None:
+        from_file = file_wordings().get(wording)
+        if from_file is None:
             raise ValueError(f"wording must be one of {all_wordings()}, got {wording!r}")
     inp = item.inputs
     # The history panel carries GDP per capita at purchasing power parity
@@ -197,8 +197,8 @@ def build_prompt(item: Item, style: PromptStyle = PromptStyle.BLIND, wording: st
     body = head + "\n" + "\n".join(lines)
     if wording == "base":
         return _INSTRUCTION.format(body=body)
-    if held_out is not None:
-        return held_out.replace("{body}", body)
+    if from_file is not None:
+        return from_file.replace("{body}", body)
     return _reworded(body, wording)
 
 

@@ -47,7 +47,8 @@ quarters have no answer, and the prompt has since been corrected.
 
 Read against the sections below:
 
-- HOLDS: naming the country more than halves abstention on contested items.
+- HOLDS IN DIRECTION: naming the country lowers abstention on contested
+  items. How far depends on the wording; see the next section.
 - DOES NOT HOLD: "blind, the model falls well short of the agencies' own
   consensus". On the rebuilt labels the two are level, with the model ahead
   and an interval that crosses zero.
@@ -60,6 +61,81 @@ No accuracy figure from this file should be quoted until GPT-4.1 has been run
 again on the rebuilt panel with the corrected prompt and reader. The first
 panel is kept as data/history_raw_v1 and the runs replay on it exactly
 (tests/test_quorum_eval.py).
+
+---
+
+# Naming the country, across ten wordings (15 December 2026)
+
+Two conditions on the rebuilt panel, 937 quarters of which 437 are contested.
+Blind: the country and quarter are hidden. Recall: they are named, so a model
+can recall the published rating history. The contrast is abstention blind
+minus abstention under recall, on contested quarters answered in both
+conditions, taken inside each wording.
+
+Breadth, one wording: naming the country lowers abstention in 9 of 13 models.
+
+Robustness, five models and ten wordings. Seven wordings were written with
+the harness. Three were written later by a second AI session that had seen
+the first results, and frozen before their first run (data/wordings.lock.json).
+One run per model, wording and condition (python wording_contrast.py,
+python option_c_followups.py).
+
+Direction. Under each of the ten wordings, naming the country and quarter
+lowers abstention for GPT-6 Luna, GPT-6.2 Sol and Claude Haiku 5.5, and under
+nine of the ten for DeepSeek V3.2, each with its band clear of zero. Under the
+tenth, DeepSeek never abstains in either condition, so the contrast cannot be
+measured there.
+
+Size. The mean over wordings weights each wording equally. The band resamples
+the 27 countries only; it does not include run-to-run noise.
+
+                      mean over wordings, points   band            range across wordings
+    GPT-6 Luna        61.1 (10 wordings)           [49.9, 71.8]    42.1 to 73.5
+    GPT-6.2 Sol       57.3 (10)                    [40.5, 72.8]    50.8 to 71.6
+    Claude Haiku 5.5  54.0 (10)                    [44.0, 63.3]    24.7 to 81.5
+    DeepSeek V3.2     26.1 (10)                    [19.9, 32.9]     0.0 to 51.9
+                      29.0 (the 9 where it abstains) [22.1, 36.5]
+
+What moves. The blind level moves with the wording, across the ten by 32.7
+points for Luna, 22.9 for Sol, 55.6 for Haiku, 57.2 for DeepSeek and 74.6 for
+Nova Pro, so the size of the contrast moves with it. For the four models the
+level under recall barely moves (1.4 to 8.2 points). For Nova Pro it does not
+hold still (78.3 points).
+
+Exceptions. Amazon Nova Pro shows no contrast: 1.4 points [-11.6, 17.1],
+above zero in five wordings, below in four and zero in one. Under one wording
+DeepSeek V3.2 never abstains, in either condition, so the abstention contrast
+cannot be measured there, and its stated doubt is slightly higher when named.
+
+Quarters gained. On the contested quarters a model abstains on blind and
+answers when named, how often is the named answer the agencies' majority of
+the day? Each column is on the same quarters; quarters are counted once per
+wording; the difference has a band over countries.
+
+                      quarters   named   always "investment grade"   last quarter's majority
+    GPT-6.2 Sol         2,558    95.7    58.4, named +37.4 [+20.8, +55.1]   88.6, named +7.1 [+4.3, +10.4]
+    GPT-6 Luna          2,485    71.9    55.5, named +16.4 [+1.5, +30.7]    89.4, named -17.5 [-27.6, -6.8]
+    Claude Haiku 5.5    2,251    60.2    57.0, named +3.2 [-24.9, +33.8]    90.1, named -29.9 [-44.9, -14.0]
+    DeepSeek V3.2       1,114    55.9    55.2, named +0.8 [-32.1, +34.7]    90.6, named -34.7 [-51.5, -16.0]
+    Amazon Nova Pro       781    55.3    52.3, named +2.9 [-41.2, +48.4]    88.8, named -33.5 [-52.5, -13.1]
+
+So the answers a model gives once named are right more often than always
+saying "investment grade" for Sol and Luna only, and right more often than
+last quarter's majority for Sol only. Under recall the model may know the
+published record, so this is accuracy with the record to hand, not foresight.
+
+Limits.
+- Five of the 13 models. Claude Opus 5.5 and Astra were left out for cost.
+- 50 bands (ten wordings for each of five models) with no correction for
+  multiple comparisons. Every band for the four models is clear of zero, so a
+  correction changes no direction.
+- The bands rest on 27 countries.
+- Runs were made 10 to 12 December 2026, with model ids
+  us.openai.gpt-6.2-sol, us.openai.gpt-6-luna, deepseek.v3.2 and
+  us.amazon.nova-pro-v1:0 on Amazon Bedrock, and claude-haiku-5-5 on the
+  Anthropic API. Nova Pro and DeepSeek were sent temperature 0; Luna, Sol and
+  Haiku ran at the provider's default. Each run file records both.
+- No size is quoted from a single wording.
 
 ---
 

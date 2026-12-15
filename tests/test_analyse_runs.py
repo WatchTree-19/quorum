@@ -278,7 +278,7 @@ def test_an_unexpected_error_in_one_call_does_not_end_the_run(tmp_path, monkeypa
 # ---- what temperature a reply was really asked with, added 11 December 2026 ----
 
 def test_the_run_file_records_the_temperature_each_reply_was_asked_with(tmp_path, monkeypatch):
-    # Data room asked whether the run file's temperature field records the fallback.
+    # A reviewer asked whether the run file's temperature field records the fallback.
     # It did not: it read the setting of a fresh provider. It now reads the replies.
     from quorum.llm import providers
 
@@ -307,7 +307,7 @@ def test_the_run_file_records_the_temperature_each_reply_was_asked_with(tmp_path
         assert run["temperature"][expect] == 12 and sum(run["temperature"].values()) == 12
 
 
-# ---- condition names, frozen wordings and held-out wording files, 11 December 2026 ----
+# ---- condition names, frozen wordings and wording files, 11 December 2026 ----
 
 def test_conditions_go_by_what_they_test_and_keep_their_cache_values():
     from quorum.llm.prompt import PromptStyle, condition_name, parse_style
@@ -339,7 +339,7 @@ def test_a_changed_or_unfrozen_wording_stops_the_stability_stage(tmp_path, monke
     assert not (tmp_path / "runs").exists()
 
 
-def test_a_held_out_wording_file_is_a_wording(tmp_path, monkeypatch):
+def test_a_wording_file_is_a_wording(tmp_path, monkeypatch):
     from quorum.llm import prompt
     from quorum.adapters.sovereign_history import askable, load_items as load_history
     (tmp_path / "heldout_a.txt").write_text(
@@ -395,7 +395,7 @@ def test_the_contrast_is_taken_inside_each_wording(tmp_path, panel, monkeypatch)
     assert "inside each wording" in text and "| recall |" in text and "named_undated" not in text
 
 
-def test_every_held_out_wording_asks_the_same_question_and_reads_back():
+def test_every_wording_file_asks_the_same_question_and_reads_back():
     # The six rules of the handoff that code can check; the rest were read by eye.
     from quorum.llm import prompt
     from quorum.llm.providers import FakeProvider
@@ -465,7 +465,7 @@ def test_wording_contrast_matches_a_hand_count_and_bands_cover_it(tmp_path, pane
     assert d["fingerprint_faults"] == [] and d["fingerprint_checked"] == d["files"] == 6
     m = d["models"]["fake-rule"]
     assert m["n_wordings"] == 3 and set(m["wordings"]) == {"base", "markdown", "heldout_1"}
-    assert m["wordings"]["heldout_1"]["author"] == "Data room"
+    assert m["wordings"]["heldout_1"]["author"] == "second AI session"
     runs = {(r["style"], r["wording"]): r for r in (ar.load_run(f) for f in (tmp_path / "runs").glob("*.json"))}
     b, n = runs[("blind", "markdown")], runs[("named", "markdown")]
     ids = [i for i in b["rows"] if panel.items[i].agreement != "unanimous"]
@@ -491,3 +491,44 @@ def test_wording_contrast_flags_a_run_whose_wording_changed(tmp_path, monkeypatc
     out = tmp_path / "wc.json"
     wc.main(["--runs", str(tmp_path / "runs"), "--out", str(out)])
     assert json.loads(out.read_text(encoding="utf-8"))["fingerprint_faults"] == ["fake-rule__blind__markdown__r0.json"]
+
+
+def _synthetic_run(path, model, style, wording, rows):
+    preds = [{"item_id": i, "label": lab, "confidence": conf, "outcome": out, "raw": None}
+             for i, (out, lab, conf) in rows.items()]
+    path.write_text(json.dumps({"model": model, "model_id": model, "provider": "fake", "style": style,
+                                "wording": wording, "repeat": 0, "predictions": preds}), encoding="utf-8")
+
+
+def test_quarters_gained_accuracy_matches_a_hand_count(tmp_path, panel, monkeypatch):
+    import option_c_followups as oc
+    import wording_contrast as wc
+    monkeypatch.setattr(oc, "DRAWS", 50)
+    ids = sorted(i for i, it in panel.items.items()
+                 if it.agreement != "unanimous" and it.majority_label is not None)[:60]
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    hand = {}
+    for k, w in enumerate(("base", "markdown")):
+        blind = {i: ("abstain", None, None) if j % 3 else ("verdict", panel.items[i].majority_label, 0.9)
+                 for j, i in enumerate(ids)}
+        # Named: right on every other quarter, wrong on the rest; shifted between wordings.
+        named = {i: ("verdict", panel.items[i].majority_label if (j + k) % 2 else 1 - panel.items[i].majority_label, 0.8)
+                 for j, i in enumerate(ids)}
+        _synthetic_run(runs / f"m__blind__{w}.json", "m", "blind", w, blind)
+        _synthetic_run(runs / f"m__named__{w}.json", "m", "named", w, named)
+        gained = [i for i in ids if blind[i][0] == "abstain"]
+        hand[w] = (100.0 * sum(named[i][1] == panel.items[i].majority_label for i in gained) / len(gained),
+                   100.0 * sum(panel.items[i].majority_label == 0 for i in gained) / len(gained), len(gained))
+    out = tmp_path / "f.json"
+    assert oc.main(["--runs", str(runs), "--out", str(out)]) == 0
+    m = json.loads(out.read_text(encoding="utf-8"))["models"]["m"]
+    for w, (acc, ig, n) in hand.items():
+        assert m["wordings"][w]["gained_n"] == n
+        assert m["wordings"][w]["gained_recall_acc"] == pytest.approx(acc)
+        assert m["wordings"][w]["gained_always_ig"] == pytest.approx(ig)
+    p = m["pooled"]["all"]
+    assert p["gained_recall_acc"] == pytest.approx((hand["base"][0] + hand["markdown"][0]) / 2)
+    assert p["gained_minus_always_ig"] == pytest.approx(p["gained_recall_acc"] - p["gained_always_ig"])
+    assert m["pooled"]["where_it_abstains"]["wordings"] == ["base", "markdown"]
+    assert wc.LATER == ("heldout_1", "heldout_2", "heldout_3")

@@ -424,7 +424,7 @@ def main(argv=None) -> int:
         p.add_argument("--stability-styles", default="blind",
                        help="stability: conditions to run across the wordings, e.g. blind,recall")
         p.add_argument("--wordings", default=",".join(WORDINGS),
-                       help="stability: a comma list, or 'all' to add the held-out files under data/wordings")
+                       help="stability: a comma list, or 'all' to add the wording files under data/wordings")
         p.add_argument("--limit", type=int, default=None, help="Ask only the first N items: a cheap trial run.")
         p.add_argument("--max-tokens", type=int, default=4000,
                        help="Output cap. Generous so reasoning models can finish; short answers cost what they use.")

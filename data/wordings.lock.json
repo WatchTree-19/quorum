@@ -1,16 +1,16 @@
 {
- "note": "The text of each wording around a fixed sovereign block, frozen before it is run. The seven built-in wordings were written by Pickup on 10 Dec 2026, entered the repo in commit 5147e3d and have not changed since; they were first run that night. A held-out wording is added here when its file arrives and before its first run.",
+ "note": "The text of each wording around a fixed sovereign block, frozen before it is run. The seven built-in wordings were written by the first AI session on 10 Dec 2026, entered the repo in commit b0074d9 and have not changed since; they were first run that night. A wording file is added here when it arrives and before its first run.",
  "written_by": {
-  "base": "Pickup",
-  "options_reversed": "Pickup",
-  "label_verdict": "Pickup",
-  "item_first": "Pickup",
-  "markdown": "Pickup",
-  "preamble": "Pickup",
-  "whitespace": "Pickup",
-  "heldout_1": "Data room",
-  "heldout_2": "Data room",
-  "heldout_3": "Data room"
+  "base": "first AI session",
+  "options_reversed": "first AI session",
+  "label_verdict": "first AI session",
+  "item_first": "first AI session",
+  "markdown": "first AI session",
+  "preamble": "first AI session",
+  "whitespace": "first AI session",
+  "heldout_1": "second AI session",
+  "heldout_2": "second AI session",
+  "heldout_3": "second AI session"
  },
  "sha256": {
   "base": "b570e60068754e627227832a85292d9000063ba7c037138ac09fbedaf36e5ef6",
@@ -24,5 +24,5 @@
   "heldout_2": "11e5ccdf8706c275e6afee663b606403051eff5d1b4c803043a6f0ce5768ee12",
   "heldout_3": "edc9880a702876ee3b6ed2dd03859a7b530bfe9bf7f21767ff67bc6b6ed76b6b"
  },
- "held_out_note": "heldout_1 to 3 were written by Data room on 11 Dec 2026 from the handoff page alone and frozen here before their first run. Limit: their author had seen the first runs' wording table that morning, while recounting it."
+ "later_note": "heldout_1 to 3 (file names kept, as run files and cache keys use them) were written on 11 Dec 2026 by a second AI session that had seen the first results, and frozen here before their first run."
 }

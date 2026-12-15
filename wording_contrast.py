@@ -24,7 +24,7 @@ from pathlib import Path
 from analyse_runs import ANSWERS, Panel, doubt, load_run
 
 BUILT_IN = ("base", "options_reversed", "label_verdict", "item_first", "markdown", "preamble", "whitespace")
-HELD_OUT = ("heldout_1", "heldout_2", "heldout_3")
+LATER = ("heldout_1", "heldout_2", "heldout_3")
 DRAWS = 2000
 
 
@@ -61,7 +61,7 @@ def main(argv=None) -> int:
            "files": len(runs), "models": {}}
 
     for model in models:
-        wordings = [w for w in BUILT_IN + HELD_OUT if (model, "blind", w) in runs and (model, "named", w) in runs]
+        wordings = [w for w in BUILT_IN + LATER if (model, "blind", w) in runs and (model, "named", w) in runs]
         # Per wording: contested items answered in both conditions, as (country, blind_abst, recall_abst, blind_doubt, recall_doubt)
         rows = {}
         for w in wordings:
@@ -96,9 +96,9 @@ def main(argv=None) -> int:
                 "all_abstain": mean_of("abstain_contrast", wordings),
                 "all_doubt": mean_of("doubt_contrast", wordings),
                 "built_in_abstain": mean_of("abstain_contrast", [w for w in wordings if w in BUILT_IN]),
-                "held_out_abstain": mean_of("abstain_contrast", [w for w in wordings if w in HELD_OUT]),
+                "later_abstain": mean_of("abstain_contrast", [w for w in wordings if w in LATER]),
                 "built_in_doubt": mean_of("doubt_contrast", [w for w in wordings if w in BUILT_IN]),
-                "held_out_doubt": mean_of("doubt_contrast", [w for w in wordings if w in HELD_OUT]),
+                "later_doubt": mean_of("doubt_contrast", [w for w in wordings if w in LATER]),
                 "blind_abstain_spread": (max(per[w]["abstain_blind"] for w in wordings)
                                          - min(per[w]["abstain_blind"] for w in wordings)),
                 "recall_abstain_spread": (max(per[w]["abstain_recall"] for w in wordings)
@@ -141,7 +141,7 @@ def main(argv=None) -> int:
         res = {"wordings": {}, "pooled": {}, "countries": len(countries)}
         for w in wordings:
             res["wordings"][w] = {**point[w], **{k + "_band": band(v) for k, v in boot_w[w].items()},
-                                  "author": "Data room" if w in HELD_OUT else "Pickup"}
+                                  "author": "second AI session" if w in LATER else "first AI session"}
         for k, v in pool_point.items():
             res["pooled"][k] = v
             res["pooled"][k + "_band"] = band(boot_p[k])

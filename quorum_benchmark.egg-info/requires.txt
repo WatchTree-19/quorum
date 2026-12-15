@@ -1,0 +1,11 @@
+inspect-ai>=0.3.261
+numpy>=1.24
+
+[anthropic]
+anthropic>=0.60
+
+[baselines]
+scikit-learn>=1.3
+
+[openai]
+openai>=1.99

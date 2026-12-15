@@ -449,3 +449,45 @@ def test_vote_share_figures_are_weighted_to_the_panel_and_match_a_hand_count(run
         prev = panel.previous_share[i]
         run["rows"][i] = (r[0], r[1], prev if prev is not None else 0.5)
     assert ar.analyse(run, panel, random.Random(0))["vote_share"]["skill_vs_persistence"] == pytest.approx(0.0, abs=1e-12)
+
+
+# ---- the per-wording contrast with country bands, added 15 December 2026 ----
+
+def test_wording_contrast_matches_a_hand_count_and_bands_cover_it(tmp_path, panel, monkeypatch):
+    import wording_contrast as wc
+    monkeypatch.setattr(wc, "DRAWS", 200)
+    common = _priced(tmp_path)
+    assert rm.main(["stability", *common, "--repeats", "1", "--stability-styles", "blind,recall",
+                    "--wordings", "base,markdown,heldout_1"]) == 0
+    out = tmp_path / "wc.json"
+    assert wc.main(["--runs", str(tmp_path / "runs"), "--out", str(out)]) == 0
+    d = json.loads(out.read_text(encoding="utf-8"))
+    assert d["fingerprint_faults"] == [] and d["fingerprint_checked"] == d["files"] == 6
+    m = d["models"]["fake-rule"]
+    assert m["n_wordings"] == 3 and set(m["wordings"]) == {"base", "markdown", "heldout_1"}
+    assert m["wordings"]["heldout_1"]["author"] == "Data room"
+    runs = {(r["style"], r["wording"]): r for r in (ar.load_run(f) for f in (tmp_path / "runs").glob("*.json"))}
+    b, n = runs[("blind", "markdown")], runs[("named", "markdown")]
+    ids = [i for i in b["rows"] if panel.items[i].agreement != "unanimous"]
+    hand = 100.0 * (sum(b["rows"][i][0] == "abstain" for i in ids) - sum(n["rows"][i][0] == "abstain" for i in ids)) / len(ids)
+    w = m["wordings"]["markdown"]
+    assert w["abstain_contrast"] == pytest.approx(hand) and w["n"] == len(ids)
+    lo, hi = w["abstain_contrast_band"]
+    assert lo <= hand <= hi
+    vals = [m["wordings"][k]["abstain_contrast"] for k in m["wordings"]]
+    assert m["pooled"]["all_abstain"] == pytest.approx(sum(vals) / 3)
+
+
+def test_wording_contrast_flags_a_run_whose_wording_changed(tmp_path, monkeypatch):
+    import wording_contrast as wc
+    monkeypatch.setattr(wc, "DRAWS", 20)
+    common = _priced(tmp_path)
+    assert rm.main(["stability", *common, "--repeats", "1", "--stability-styles", "blind,recall",
+                    "--wordings", "base,markdown", "--limit", "40"]) == 0
+    f = tmp_path / "runs" / "fake-rule__blind__markdown__r0.json"
+    run = json.loads(f.read_text(encoding="utf-8"))
+    run["wording_fingerprint"] = "0" * 64
+    f.write_text(json.dumps(run), encoding="utf-8")
+    out = tmp_path / "wc.json"
+    wc.main(["--runs", str(tmp_path / "runs"), "--out", str(out)])
+    assert json.loads(out.read_text(encoding="utf-8"))["fingerprint_faults"] == ["fake-rule__blind__markdown__r0.json"]

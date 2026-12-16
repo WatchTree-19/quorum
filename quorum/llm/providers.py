@@ -112,8 +112,11 @@ def _key(var: str, provider: str) -> str:
 @dataclass
 class AnthropicProvider(Provider):
     name: str = "anthropic"
-    model: str = "claude-sonnet-4-5"
-    max_tokens: int = 300
+    model: str = "claude-haiku-5-5"
+    # Current Claude models reason before they answer and that reasoning counts
+    # against the cap, so 300 cuts them off before the verdict (as quorum_eval
+    # and run_matrix already allow for, at 4000).
+    max_tokens: int = 4000
     send_temperature: bool = True
 
     def _headers(self) -> dict:

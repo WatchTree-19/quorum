@@ -532,3 +532,17 @@ def test_quarters_gained_accuracy_matches_a_hand_count(tmp_path, panel, monkeypa
     assert p["gained_minus_always_ig"] == pytest.approx(p["gained_recall_acc"] - p["gained_always_ig"])
     assert m["pooled"]["where_it_abstains"]["wordings"] == ["base", "markdown"]
     assert wc.LATER == ("heldout_1", "heldout_2", "heldout_3")
+
+
+def test_the_matrix_asks_again_when_the_system_prompt_has_changed(tmp_path, monkeypatch):
+    # The matrix decides what to ask with its own check; it must agree with fetch,
+    # or a changed system prompt leaves every item unasked and then failed.
+    import quorum.llm.runner as runner
+    from quorum.llm import PromptStyle
+    from quorum.llm.providers import FakeProvider
+    provider = FakeProvider()
+    runner.fetch(provider, PromptStyle.BLIND, "a prompt", tmp_path)
+    path = next(tmp_path.glob("*.json"))
+    assert rm._needs_call(path, provider) is False
+    monkeypatch.setattr(runner, "SYSTEM", runner.SYSTEM + " Answer in one sentence.")
+    assert rm._needs_call(path, provider) is True

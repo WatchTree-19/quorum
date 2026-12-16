@@ -33,7 +33,7 @@ from quorum.llm import PromptStyle, answered, build_prompt, run_model
 from quorum.llm.prompt import (PROMPT_VERSION, SYSTEM, WORDINGS, all_wordings, condition_name,
                                parse_style, read_reply, wording_fingerprints)
 from quorum.llm.providers import REQUIRED_ENV, ProviderError, get_provider, missing_env
-from quorum.llm.runner import fetch
+from quorum.llm.runner import _serves, fetch
 from run_llm_history import stratified
 
 STYLES = ("blind", "named_undated", "named")
@@ -198,16 +198,15 @@ def warm(spec: dict, style: PromptStyle, work, cache: Path, wording: str, repeat
 
 
 def _needs_call(path: Path, provider) -> bool:
-    """True when there is no usable cached reply: none at all, or one the cap cut off
-    under a lower cap than this run's."""
+    """True when there is no usable cached reply: none at all, or one that
+    runner.fetch would not serve (see runner._serves)."""
     if not path.exists():
         return True
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return True
-    cap = getattr(provider, "max_tokens", 0) or 0
-    return saved.get("stop") == "max_tokens" and cap > (saved.get("max_tokens") or 0)
+    return not _serves(saved, provider)
 
 
 def _temperature_tally(cache: Path, provider, style, prompts, repeat) -> dict:

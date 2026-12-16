@@ -92,6 +92,16 @@ def _cache_key(provider: Provider, style: PromptStyle, prompt: str, repeat: int 
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
 
 
+def _serves(saved: dict, provider: Provider) -> bool:
+    """True when a cached reply can be served to this provider. It is asked again when
+    the cap cut it off under a lower cap than this provider's, or when it was asked
+    under another system prompt. Files saved before the system prompt was recorded
+    carry none and still serve."""
+    cap = getattr(provider, "max_tokens", 0) or 0
+    raised = saved.get("stop") == "max_tokens" and cap > (saved.get("max_tokens") or 0)
+    return not raised and saved.get("system", SYSTEM) == SYSTEM
+
+
 def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | None,
           repeat: int = 0) -> tuple[str | None, str | None, bool, str | None, dict | None]:
     """One reply, from the cache or the provider: (text, stop, from_cache, error, usage).
@@ -103,9 +113,7 @@ def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | Non
     if path is not None and path.exists():
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
-            cap = getattr(provider, "max_tokens", 0) or 0
-            raised = saved.get("stop") == "max_tokens" and cap > (saved.get("max_tokens") or 0)
-            if not raised:      # a reply the cap cut off is asked again once the cap is higher
+            if _serves(saved, provider):
                 return saved["completion"], saved.get("stop"), True, None, saved.get("usage")
         except (json.JSONDecodeError, KeyError, OSError):
             pass
@@ -117,7 +125,7 @@ def fetch(provider: Provider, style: PromptStyle, prompt: str, cache: Path | Non
     usage = getattr(provider, "last_usage", None)
     if path is not None:
         path.write_text(
-            json.dumps({"model": provider.model, "style": style.value, "repeat": repeat,
+            json.dumps({"model": provider.model, "style": style.value, "repeat": repeat, "system": SYSTEM,
                         "prompt": prompt, "completion": text, "stop": stop, "usage": usage,
                         "max_tokens": getattr(provider, "max_tokens", None),
                         "temperature": getattr(provider, "last_temperature", None)}, indent=1),

@@ -207,6 +207,32 @@ def test_changing_the_prompt_style_invalidates_the_cache(tmp_path):
     assert stats.from_cache == 0
 
 
+def test_changing_the_system_prompt_invalidates_the_cache(tmp_path, monkeypatch):
+    import quorum.llm.runner as runner
+    items = load_items(PANEL)[:5]
+    run_model(items, FakeProvider(), cache_dir=tmp_path, progress=False)
+    monkeypatch.setattr(runner, "SYSTEM", SYSTEM + " Answer in one sentence.")
+    edited = FakeProvider()
+    _, stats = run_model(items, edited, cache_dir=tmp_path, progress=False)
+    assert edited.calls == 5, "a reply asked under another system prompt must not be served"
+    assert stats.from_cache == 0
+    again = FakeProvider()
+    _, stats = run_model(items, again, cache_dir=tmp_path, progress=False)
+    assert again.calls == 0 and stats.from_cache == 5
+
+
+def test_a_cache_file_from_before_the_system_prompt_was_saved_still_serves(tmp_path):
+    items = load_items(PANEL)[:3]
+    run_model(items, FakeProvider(), cache_dir=tmp_path, progress=False)
+    for f in tmp_path.glob("*.json"):
+        saved = json.loads(f.read_text(encoding="utf-8"))
+        saved.pop("system", None)
+        f.write_text(json.dumps(saved), encoding="utf-8")
+    again = FakeProvider()
+    _, stats = run_model(items, again, cache_dir=tmp_path, progress=False)
+    assert again.calls == 0 and stats.from_cache == 3
+
+
 def test_a_failing_provider_is_counted_as_failed_and_never_as_abstaining():
     class Broken(FakeProvider):
         def complete(self, system, prompt):
@@ -230,7 +256,9 @@ def test_cache_file_holds_the_prompt_and_completion_and_no_key(tmp_path):
     assert len(files) == 1
     blob = json.loads(files[0].read_text(encoding="utf-8"))
     # "repeat" and "stop" joined on 10 Dec 2026: which repeat this is, and why the reply ended.
-    assert set(blob) == {"model", "style", "repeat", "prompt", "completion", "stop", "usage", "max_tokens", "temperature"}
+    # "system" joined on 16 Dec 2026: the system prompt the reply was asked under.
+    assert set(blob) == {"model", "style", "repeat", "system", "prompt", "completion", "stop", "usage",
+                         "max_tokens", "temperature"}
 
 
 # --- providers -----------------------------------------------------------

@@ -65,6 +65,8 @@ read from the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
 or written into the cache. Completions are cached under `llm_cache/`, keyed by
 provider, model, prompt style and prompt text, so re-running an unchanged
 experiment costs nothing whilst changing the prompt correctly invalidates it.
+Each cache file also records the system prompt, and a reply saved under a
+different one is asked again; files written before it was recorded still serve.
 `--dry-run` prints the item count and one full prompt without making a call,
 and `--limit` prices a run before you commit to the whole panel.
 

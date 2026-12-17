@@ -278,6 +278,17 @@ def test_model_id_override_reaches_the_provider():
     assert get_provider("openai", "gpt-4.1-mini").model == "gpt-4.1-mini"
 
 
+def test_the_anthropic_default_is_the_claude_model_the_results_were_run_on():
+    # claude-sonnet-4-5 was retired on 30 November 2026, so a run with no --model
+    # failed every call. RESULTS.md reports Claude through claude-haiku-5-5.
+    assert get_provider("anthropic").model == "claude-haiku-5-5"
+
+
+def test_the_anthropic_default_leaves_room_to_reason():
+    # claude-haiku-5-5 reasons by default and its reasoning counts against the cap.
+    assert get_provider("anthropic").max_tokens >= 4000
+
+
 # --- wordings, repeats, truncation ---------------------------------------
 
 def test_the_seven_wordings_differ_and_carry_the_same_item():

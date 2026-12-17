@@ -38,6 +38,9 @@ stopped around 2022. Every series was read again:
              tradingeconomics.com, with each boundary crossing confirmed at an
              agency report on a finance ministry's site, a central bank page
              or a dated news report.
+             Cyprus's upgrade to A on 18 Sep 2026 is missing from both
+             compiled tables; it was read at S&P's own regulatory page on
+             17 Dec 2026 and added then.
     Fitch    Fitch Ratings' own entity pages, "Rating History", Long Term
              Issuer Default Rating, read on 10 Dec 2026. They agree with
              Fitch's "Complete Sovereign Rating History" of 3 Oct 2011 to

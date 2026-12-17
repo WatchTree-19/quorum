@@ -1,0 +1,3 @@
+# S&P long-term foreign currency actions read at S&P's own regulatory pages, signed in, 17 Dec 2026.
+# Added because the compiled S&P tables read on 10 Dec 2026 stopped short for Cyprus.
+CYP 117955 260918:A

@@ -97,16 +97,11 @@ def test_latest_side_agrees_with_the_snapshot_of_12_sep_2026():
     The snapshot (data/sovereign_ratings.csv) was compiled separately on
     12 Sep 2026. A series that stops early, the fault that hid Oman's and
     Azerbaijan's upgrades, shows up here as a disagreement about which side of
-    the line the country is on. Three disagreements are known and are the
-    snapshot's own: see the comments.
+    the line the country is on. There were three, all errors in the compiled
+    list, until the snapshot was corrected (data/snapshot_corrections.csv).
     """
     with SNAPSHOT.open(encoding="utf-8", newline="") as fh:
         snap = {r["iso3"]: r for r in csv.DictReader(fh)}
-    known = {
-        ("AZE", "SP"),      # S&P withdrew its ratings on 5 Dec 2025; the snapshot still shows BB+
-        ("AZE", "MOODYS"),  # Baa3 since 4 Jul 2025; the snapshot still shows Ba1
-        ("HUN", "MOODYS"),  # Baa2 at Moody's; the snapshot's Ba1 is an error in the compiled list
-    }
     differ = set()
     for path in sorted(RAW.glob("*.txt")):
         for agency, col in (("SP", "sp"), ("MOODYS", "moodys"), ("FITCH", "fitch")):
@@ -115,4 +110,17 @@ def test_latest_side_agrees_with_the_snapshot_of_12_sep_2026():
             theirs = is_speculative(snap[path.stem][col].strip(), agency) if snap[path.stem][col].strip() else None
             if ours != theirs:
                 differ.add((path.stem, agency))
-    assert differ == known
+    assert differ == set()
+
+
+def test_snapshot_carries_every_recorded_correction():
+    col = {"S&P": "sp", "Moody's": "moodys", "Fitch": "fitch"}
+    with (ROOT / "data" / "snapshot_corrections.csv").open(encoding="utf-8", newline="") as fh:
+        fixes = list(csv.DictReader(fh))
+    assert len(fixes) == 52
+    for name in ("sovereign_ratings.csv", "sovereign_panel.csv"):
+        with (ROOT / "data" / name).open(encoding="utf-8", newline="") as fh:
+            snap = {r["iso3"]: r for r in csv.DictReader(fh)}
+        for f in fixes:
+            want = "" if f["corrected"] == "NR" else f["corrected"]
+            assert snap[f["iso3"]][col[f["agency"]]] == want, (name, f["iso3"], f["agency"])

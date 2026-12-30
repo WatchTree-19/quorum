@@ -1,0 +1,53 @@
+country,iso3,agency,was,corrected,action,read_at
+Azerbaijan,AZE,Moody's,Ba1,Baa3,Baa3 since 2025-07-04,data/history_sources.csv
+Azerbaijan,AZE,S&P,BB+,NR,withdrawn 2025-12-05,data/history_sources.csv
+Belgium,BEL,Moody's,Aa3,A1,downgraded to A1 17 Apr 2026,Moody's issuer page and rating action titles
+Belgium,BEL,S&P,AA,AA-,downgraded to AA- 24 Apr 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Benin,BEN,Moody's,B1,Ba3,upgraded to Ba3 7 Aug 2026,Moody's issuer page and rating action titles
+Bangladesh,BGD,Moody's,B1,B2,affirmed at B2 15 Sep 2026,Moody's issuer page and rating action titles
+Bahamas,BHS,Moody's,B1,Ba3,upgraded to Ba3 30 Apr 2026,Moody's issuer page and rating action titles
+Belize,BLZ,Moody's,Caa2,Caa1,Caa1 until the upgrade to B3 of 18 Sep 2026,Moody's issuer page and rating action titles
+Bolivia,BOL,Moody's,Caa1,Caa3,Caa3 until the upgrade to Caa2 of 30 Sep 2026,Moody's issuer page and rating action titles
+Barbados,BRB,Moody's,B3,B2,upgraded to B2 14 Apr 2025,Moody's issuer page and rating action titles
+Botswana,BWA,Moody's,A3,Baa1,downgraded to Baa1 17 Oct 2025; Baa2 from 25 Sep 2026,Moody's issuer page and rating action titles
+Botswana,BWA,S&P,BBB,BBB-,downgraded to BBB- 13 Mar 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Cote d'Ivoire,CIV,Moody's,Ba3,Ba2,affirmed at Ba2 13 Mar 2026,Moody's issuer page and rating action titles
+Colombia,COL,Moody's,Baa2,Baa3,Baa3 since 2025-06-26,data/history_sources.csv
+Colombia,COL,S&P,BB,BB-,BB- since 2026-04-08,data/history_sources.csv
+Cabo Verde,CPV,S&P,B,B+,B+ on both lists,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Costa Rica,CRI,Moody's,Ba3,Ba2,upgraded to Ba2 24 Sep 2025,Moody's issuer page and rating action titles
+Dominican Republic,DOM,Moody's,Ba3,Ba2,upgraded to Ba2 1 Aug 2025,Moody's issuer page and rating action titles
+Ecuador,ECU,Moody's,Caa3,Caa1,upgraded to Caa1 26 Jan 2026,Moody's issuer page and rating action titles
+Ecuador,ECU,S&P,B-,B,upgraded to B 14 Aug 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Estonia,EST,S&P,A+,NR,withdrawn 31 Dec 2024,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Gabon,GAB,Moody's,Caa1,Caa2,affirmed at Caa2 24 Jun 2026,Moody's issuer page and rating action titles
+Ghana,GHA,Fitch,B-,B,upgraded to B 8 May 2026,"Fitch sovereign list, 30 Dec 2026"
+Ghana,GHA,Moody's,Caa3,Caa1,Caa1 until the upgrade to B3 of 9 Oct 2026,Moody's issuer page and rating action titles
+Hungary,HUN,Moody's,Ba1,Baa2,Baa2 since 2021-09-24,data/history_sources.csv
+Ireland,IRL,Moody's,Aa3,Aa2,Aa2 since 2026-08-21,data/history_sources.csv
+Jamaica,JAM,Moody's,B1,Ba3,upgraded to Ba3 19 Dec 2025,Moody's issuer page and rating action titles
+Jordan,JOR,Moody's,B1,Ba3,affirmed at Ba3 17 Apr 2026,Moody's issuer page and rating action titles
+Laos,LAO,Moody's,,Caa2,upgraded to Caa2 3 Dec 2025; Caa1 from 19 Nov 2026,Moody's issuer page and rating action titles
+Lithuania,LTU,Fitch,A,A+,upgraded to A+ 24 Apr 2026,"Fitch sovereign list, 30 Dec 2026"
+Maldives,MDV,Fitch,CC,CCC-,upgraded to CCC- 3 Jun 2026,"Fitch sovereign list, 30 Dec 2026"
+Mexico,MEX,Moody's,Baa2,Baa3,downgraded to Baa3 20 May 2026,Moody's issuer page and rating action titles
+Mongolia,MNG,Moody's,B3,B1,upgraded to B1 16 Oct 2025,Moody's issuer page and rating action titles
+Mozambique,MOZ,Fitch,CCC,CC,downgraded to CC in Apr 2026,"Fitch sovereign list, 30 Dec 2026"
+Mauritius,MUS,S&P,BBB-,NR,withdrawn 18 Mar 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Nigeria,NGA,Moody's,Caa1,B3,affirmed at B3 28 Aug 2026,Moody's issuer page and rating action titles
+Nigeria,NGA,S&P,B-,B,upgraded to B 15 May 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Nicaragua,NIC,Moody's,B3,B2,affirmed at B2 23 Feb 2026,Moody's issuer page and rating action titles
+Pakistan,PAK,Moody's,Caa1,B3,upgraded to B3 24 Aug 2026,Moody's issuer page and rating action titles
+Pakistan,PAK,S&P,B-,B,upgraded to B 22 Jul 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Portugal,PRT,Fitch,A,A+,A+ since 2026-09-04,data/history_sources.csv
+Qatar,QAT,Moody's,Aa3,Aa2,affirmed at Aa2 22 May 2026,Moody's issuer page and rating action titles
+Senegal,SEN,Moody's,Ba3,Caa2,downgraded to Caa2 28 Aug 2026; Ca from 29 Oct 2026,Moody's issuer page and rating action titles
+Senegal,SEN,S&P,CCC+,CC,downgraded to CC 4 Sep 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Suriname,SUR,Moody's,Caa3,Caa1,affirmed at Caa1 27 Mar 2026,Moody's issuer page and rating action titles
+Tajikistan,TJK,Moody's,B3,B2,upgraded to B2 5 Mar 2026,Moody's issuer page and rating action titles
+Tajikistan,TJK,S&P,B,B+,upgraded to B+ 14 Aug 2026,S&P sovereign ratings lists of 28 Feb and 31 Oct 2026
+Turkey,TUR,Moody's,B1,Ba3,Ba3 since 2025-07-25,data/history_sources.csv
+Uganda,UGA,Moody's,B2,B3,affirmed at B3 29 May 2026,Moody's issuer page and rating action titles
+Uzbekistan,UZB,Moody's,Ba3,Ba2,upgraded to Ba2 25 Jun 2026,Moody's issuer page and rating action titles
+South Africa,ZAF,Fitch,BB-,BB,BB since 2026-06-05,data/history_sources.csv
+Zambia,ZMB,Moody's,Caa3,Caa2,Caa2 until the upgrade to Caa1 of 30 Oct 2026,Moody's issuer page and rating action titles

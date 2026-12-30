@@ -57,7 +57,7 @@ def main() -> None:
     lengths = [n for _, n in spells]
     lengths.sort()
     print(f"Disagreement spells (consecutive contested quarters): {len(spells)}")
-    print(f"  median length : {lengths[len(lengths)//2]} quarters")
+    print(f"  median length : {np.median(lengths):g} quarters")
     print(f"  mean length   : {sum(lengths)/len(lengths):.1f} quarters")
     print(f"  longest       : {max(lengths)} quarters "
           f"({[c for c, n in spells if n == max(lengths)][0]})")

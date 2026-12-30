@@ -88,7 +88,7 @@ would otherwise read as a thoughtful one.
 
 ### The history panel, which is where the headline number lives
 
-The snapshot carries 8 contested sovereigns out of 124, which is too few to put
+The snapshot carries 6 contested sovereigns out of 123, which is too few to put
 a usable interval around. The history panel carries 452 contested items out of
 3,189 country-quarters, so this is the run that can support a published figure.
 The panel was rebuilt from the agencies' own rating histories on 10 December
@@ -105,7 +105,7 @@ accuracy, the reliability gap and rater affinity are within-stratum and are
 unaffected by that sampling; overall accuracy is not, and the run says so.
 Ground-truth reliability is reported for the panel as well as for the
 stratified set, because oversampling the contested stratum drags alpha from
-0.695 down to 0.224 by construction and the stratified figure on its own would
+0.797 down to 0.342 by construction and the stratified figure on its own would
 misdescribe the benchmark.
 
 Items on this panel carry World Bank WDI fundamentals (`data/wdi_history.json`,
@@ -133,14 +133,17 @@ about. This repository has said so from the start.
 On a panel that runs through time there is one. A disagreement spell ends: when
 the agencies split over whether a sovereign is investment grade, one side is
 eventually vindicated because the others move to meet it. That settled verdict
-is a realised outcome rather than a vote. The history panel carries 47 spells,
-39 of which close inside the data, covering 424 contested country-quarters.
+is a realised outcome rather than a vote. The history panel carries 50 spells,
+44 of which close inside the data, covering 365 contested country-quarters.
 
     python forward_analysis.py hist_gpt_blind.json hist_gpt_named.json
 
-The contemporaneous majority is the baseline, and a real one at 61.0 percent:
-it lags during a transition because agencies move one at a time, but it is not
-a coin flip and a model that only tracks consensus cannot beat it.
+Two baselines need no model. On the 339 of those quarters that have a majority,
+the majority of the day matches the later verdict 55.5 percent of the time
+(interval clustered by country 40.2 to 72.8), and answering "investment grade"
+every time matches it 68.4 percent of the time. Agencies move one at a time and
+the one that moves first is usually followed, so a model that only tracks
+consensus is tracking the weaker of the two.
 
 Two conditions are not enough here. A model told the country AND the quarter
 can recall how that episode ended, so on a forward-looking target its score is
@@ -170,7 +173,7 @@ or `--extra anthropic`) and set its key, e.g. `OPENAI_API_KEY`. From a clone:
 country-quarter that carries all three fundamentals (437) and a seeded sample
 of 500 unanimous ones, 937 samples in all. `-T panel=v1` gives the first
 panel and exactly the 1,022 samples of the published GPT-4.1 runs.
-`quorum_sovereign` is the 124-country snapshot. Both take `-T style=blind`
+`quorum_sovereign` is the 123-country snapshot. Both take `-T style=blind`
 (the default), `named` or `named_undated`, and the history task also takes
 `-T unanimous=<n>` and `-T seed=<n>`.
 

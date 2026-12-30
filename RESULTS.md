@@ -21,6 +21,10 @@ The panel itself:
 72 quarters are newly contested. 252 of the 1,022 items GPT-4.1 answered change
 stratum or majority.
 
+The 124-country snapshot was corrected on 30 December 2026: 52 ratings, six
+contested sovereigns instead of eight, 123 items (data/SOURCES.md). The runs on
+the snapshot reported further down used it as first published.
+
 What this does to the findings. The only new measurement here needs no model:
 
     the agencies' own majority against the verdict they later settle on

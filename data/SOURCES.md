@@ -11,6 +11,20 @@ Before any formal publication, re-verify each rating against the agencies'
 own public rating actions; a compiled tertiary source is fine for a pilot
 and not for a release.
 
+Corrected on 30 December 2026. That re-verification was done and the compiled
+list was wrong in 52 cells across 42 countries, most of them upgrades and
+downgrades it had not caught up with. Every cell was set to the rating in force
+on 12 September 2026, so the snapshot keeps its date. Fitch: the agency's own
+list of sovereign ratings. S&P: its published lists of 28 February and
+31 October 2026, with the date of each change between them confirmed at a
+central bank, a finance ministry or a dated news report. Moody's: the issuer
+page of every country where the file and a later compiled list disagreed; where
+the two agreed the page was not opened. The boundary sovereigns:
+data/history_raw. data/snapshot_corrections.csv lists each change. S&P no
+longer rates Mauritius, which leaves it one agency, so the snapshot has 123
+items and not 124. Azerbaijan and Hungary are no longer contested, and nothing
+became contested. The file as first published is at commit f6abcfc.
+
 Fundamentals (columns gdp_pc_usd, inflation_pct, current_account_pct_gdp):
 World Bank World Development Indicators API, most recent non-empty value per
 country at retrieval time (indicators NY.GDP.PCAP.CD, FP.CPI.TOTL.ZG,

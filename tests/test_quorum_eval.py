@@ -79,7 +79,7 @@ def test_first_published_panel_gives_the_published_sample():
 
 
 def test_snapshot_task_covers_the_panel():
-    assert len(quorum_sovereign().dataset) == 124
+    assert len(quorum_sovereign().dataset) == 123
 
 
 def test_blind_sample_withholds_country_and_quarter(history_items):

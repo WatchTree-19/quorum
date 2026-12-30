@@ -357,7 +357,7 @@ def quorum_sovereign_history(
 
 @task
 def quorum_sovereign(style: str = "blind") -> Task:
-    """Investment grade or speculative for 124 sovereigns, as rated in September 2026.
+    """Investment grade or speculative for 123 sovereigns, as rated in September 2026.
 
     Args:
         style: "blind" (fundamentals only, the default) or "named" (the country
